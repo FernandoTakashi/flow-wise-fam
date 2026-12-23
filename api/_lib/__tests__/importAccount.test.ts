@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PluggyTransaction } from '../pluggy.js';
+
+const remote: { list: PluggyTransaction[] } = { list: [] };
+vi.mock('../pluggy.js', async (orig) => ({
+  ...(await orig<typeof import('../pluggy.js')>()),
+  listTransactions: async () => remote.list,
+}));
+const { importAccount } = await import('../bankImport.js');
+const { learnCategories } = await import('../bankCategories.js');
+
+type Row = Record<string, unknown>;
+
+/** Supabase em memória — só o que importAccount usa. */
+function fakeDb(tables: Record<string, Row[]>) {
+  let seq = 0;
+  const from = (name: string) => {
+    const rows = (tables[name] ??= []);
+    const filters: ((r: Row) => boolean)[] = [];
+    let op: 'select' | 'update' | 'delete' | 'insert' = 'select';
+    let payload: Row | Row[] = {};
+    const run = () => {
+      if (op === 'insert') {
+        const added = (Array.isArray(payload) ? payload : [payload]).map((r) => ({
+          id: `n${seq += 1}`, category_id: null, category_user_at: null, recurrence_id: null, ...r,
+        }));
+        rows.push(...added);
+        return added;
+      }
+      const hit = rows.filter((r) => filters.every((f) => f(r)));
+      if (op === 'update') hit.forEach((r) => Object.assign(r, payload));
+      if (op === 'delete') hit.forEach((r) => rows.splice(rows.indexOf(r), 1));
+      return hit.map((r) => ({ ...r }));
+    };
+    const q = {
+      select: () => q,
+      eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return q; },
+      gte: (k: string, v: string) => { filters.push((r) => String(r[k]) >= v); return q; },
+      insert: (p: Row | Row[]) => { op = 'insert'; payload = p; return q; },
+      update: (p: Row) => { op = 'update'; payload = p; return q; },
+      delete: () => { op = 'delete'; return q; },
+      single: async () => ({ data: run()[0], error: null }),
+      maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
+      then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: run(), error: null }).then(ok),
+    };
+    return q;
+  };
+  return { from } as unknown as SupabaseClient;
+}
+
+const categories = ['Alimentação', 'Transporte', 'Lazer', 'Outros'].map((name) => ({ id: name, name, kind: 'expense' }))
+  .concat([{ id: 'Outras receitas', name: 'Outras receitas', kind: 'income' }]);
+const p = (id: string, x: Partial<PluggyTransaction>): PluggyTransaction => ({
+  id, accountId: 'e', date: '2026-11-10T15:00:00Z', description: 'PADARIA', amount: 10, type: 'DEBIT', status: 'POSTED',
+  categoryId: '10000000', ...x,
+});
+const master = { id: 'mc', kind: 'card', closing_day: 29, due_day: 6 };
+const conta = { id: 'cc', kind: 'checking', closing_day: null, due_day: null };
+
+describe('importAccount', () => {
+  let tables: Record<string, Row[]>;
+  const txs = () => tables.transactions;
+  const run = (account: typeof master | typeof conta) => importAccount(fakeDb(tables), {
+    walletId: 'w', account, externalAccountId: 'e', importFrom: '2026-11-01', ownerId: 'u',
+    creds: { clientId: '', clientSecret: '' }, categories,
+    learned: learnCategories(txs().filter((r) => r.category_user_at && r.category_id) as never),
+  });
+  beforeEach(() => { tables = { transactions: [], card_invoices: [] }; });
+
+  it('importa com categoria e fatura certas, e repetir não muda nada', async () => {
+    remote.list = [p('1', { creditCardMetadata: { billForecastDate: '2026-12' } })];
+    expect(await run(master)).toMatchObject({ created: 1, errors: [] });
+    expect(txs()[0]).toMatchObject({ category_id: 'Alimentação', ref_month: 11, ref_year: 2026 });
+    expect(tables.card_invoices[0]).toMatchObject({ ref_month: 11, due_date: '2026-12-06' });
+    expect(await run(master)).toMatchObject({ created: 0, updated: 0, deleted: 0, errors: [] });
+  });
+
+  it('o que já estava importado sem categoria e na fatura errada é corrigido sem duplicar', async () => {
+    remote.list = [p('1', { creditCardMetadata: { billForecastDate: '2026-12' } })];
+    await run(master);
+    Object.assign(txs()[0], { category_id: null, ref_month: 12 });
+    expect(await run(master)).toMatchObject({ created: 0, updated: 1, errors: [] });
+    expect(txs()).toHaveLength(1);
+    expect(txs()[0]).toMatchObject({ category_id: 'Alimentação', ref_month: 11 });
+  });
+
+  it('mantém a escolha do usuário e a usa nos próximos do mesmo lugar', async () => {
+    remote.list = [p('1', {}), p('0', { date: '2026-11-05T15:00:00Z' })];
+    await run(master);
+    Object.assign(txs().find((r) => r.external_id === '1')!, { category_id: 'Lazer', category_user_at: '2026-11-11T00:00:00Z' });
+    remote.list.push(p('2', { date: '2026-12-10T15:00:00Z' }));
+    await run(master);
+    const cat = (id: string) => txs().find((r) => r.external_id === id)!.category_id;
+    expect([cat('0'), cat('1'), cat('2')]).toEqual(['Alimentação', 'Lazer', 'Lazer']);
+  });
+
+  it('PIX próprio importado como gasto vira transferência; ligado a fixo fica como está', async () => {
+    const pix = { categoryId: '04000000', description: 'Pix enviado Eu' };
+    remote.list = [p('1', { amount: -100, ...pix }), p('2', { amount: -50, ...pix })];
+    await run(conta);
+    Object.assign(txs()[0], { kind: 'expense' });
+    Object.assign(txs()[1], { kind: 'expense', recurrence_id: 'fixo', category_id: 'Outros' });
+    await run(conta);
+    expect(txs().map((r) => r.kind)).toEqual(['transfer', 'expense']);
+  });
+});

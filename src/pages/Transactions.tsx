@@ -365,7 +365,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                   </span>
                   <span className="text-[13px] tabular-nums text-[#5C4C45]">{formatDayMonth(t.date)}</span>
                   <span className="truncate text-[12.5px] text-[#5C4C45]">
-                    {accountName(t.accountId)}{t.kind === 'transfer' && ` → ${accountName(transferPeer(t)?.accountId)}`}
+                    {accountName(t.accountId)}{t.kind === 'transfer' && transferPeer(t) && ` → ${accountName(transferPeer(t)?.accountId)}`}
                   </span>
                   <span className="truncate text-[12.5px] text-[#5C4C45]">{t.categoryId ? categoryName(t.categoryId) : '—'}</span>
                   <span className="truncate text-[12.5px] text-[#5C4C45]">
@@ -415,7 +415,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11.5px] text-[#7E6E66]">
                     <span>{formatDayMonth(t.date)}</span><span>·</span>
-                    <span>{accountName(t.accountId)}{t.kind === 'transfer' && ` → ${accountName(transferPeer(t)?.accountId)}`}</span>
+                    <span>{accountName(t.accountId)}{t.kind === 'transfer' && transferPeer(t) && ` → ${accountName(transferPeer(t)?.accountId)}`}</span>
                     {t.categoryId && <><span>·</span><span>{categoryName(t.categoryId)}</span></>}
                     {t.shared
                       ? <><span>·</span><span>em conjunto</span></>
@@ -698,15 +698,8 @@ function Tile({ label, value, valueClass, dark }: { label: string; value: string
   );
 }
 
-/** Marcadores de lançamento que veio do banco (Open Finance) e ainda sem categoria. */
+/** Marcador de lançamento que veio do banco (Open Finance). */
 function ImportBadges({ t }: { t: Transaction }) {
   if (t.source !== 'import') return null;
-  return (
-    <>
-      <Landmark className="h-[14px] w-[14px] shrink-0 text-[#7E6E66]" aria-label="Veio do banco" />
-      {!t.categoryId && t.kind !== 'transfer' && (
-        <span className="shrink-0 rounded-full bg-[#FBF3E6] px-1.5 py-px text-[10.5px] font-bold text-[#8A5A12]">a classificar</span>
-      )}
-    </>
-  );
+  return <Landmark className="h-[14px] w-[14px] shrink-0 text-[#7E6E66]" aria-label="Veio do banco" />;
 }

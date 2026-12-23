@@ -3,13 +3,17 @@
 // (import_from), o banco é a fonte da verdade: cada sincronização reconcilia
 // a janela [import_from, ∞) inteira — cria o que chegou, atualiza o que mudou
 // (valor, data, pendente→postado) e apaga o que o banco não manda mais.
-// Campos de classificação (categoria, responsável, conjunto, grupo 50/30/20,
+// Categoria é automática até o usuário escolher outra (ver bankCategories).
+// Campos de classificação (categoria escolhida, responsável, conjunto, grupo 50/30/20,
 // fixo, nota) são do usuário e nunca são sobrescritos.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listTransactions, type PluggyCreds, type PluggyTransaction } from './pluggy.js';
 import { credsForConnection } from './pluggyCreds.js';
 import { invoiceDates, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
 import { autoLinkRecurrences, markPaidInvoices } from './bankReconcile.js';
+import {
+  isOwnMoneyMove, learnCategories, nextCategory, type CategoryRef, type LearnedCategories, type UserChoice,
+} from './bankCategories.js';
 
 const SOURCE = 'pluggy';
 const MATCH_WINDOW_DAYS = 3;
@@ -32,6 +36,9 @@ export interface ImportTarget {
   ownerId: string | null;
   /** credencial da Pluggy da conexão dessa conta */
   creds: PluggyCreds;
+  /** categorias ativas da carteira e regras aprendidas com as escolhas do usuário */
+  categories: CategoryRef[];
+  learned: LearnedCategories;
 }
 
 export interface ImportResult {
@@ -55,6 +62,8 @@ export interface MappedTx {
   installment_of: number | null;
   /** só cartão (despesa/estorno): competência da fatura */
   invoiceRef: { refMonth: number; refYear: number } | null;
+  /** categoria da Pluggy (código) — vira categoria da carteira em `nextCategory` */
+  pluggyCategoryId: string | null;
 }
 
 /**
@@ -85,6 +94,8 @@ export function mapPluggyTx(
     if (p.amount >= 0) kind = 'expense';                                   // compra
     else if (CARD_PAYMENT.test(desc) || p.operationType === 'PAGAMENTO_FATURA') { kind = 'transfer'; transferCredit = true; }
     else kind = 'income';                                                  // estorno/crédito
+  } else if (isOwnMoneyMove(p.categoryId)) {
+    kind = 'transfer'; transferCredit = p.amount >= 0;                     // entre contas próprias, aplicação/resgate
   } else if (p.amount < 0) {
     kind = BANK_BILL_PAYMENT.test(desc) ? 'transfer' : 'expense';
   } else {
@@ -117,6 +128,7 @@ export function mapPluggyTx(
     installment_no: totalInst ? (cc?.installmentNumber ?? null) : null,
     installment_of: totalInst,
     invoiceRef,
+    pluggyCategoryId: p.categoryId ?? null,
   };
 }
 
@@ -127,6 +139,7 @@ interface ExistingRow {
   id: string; external_id: string | null; kind: string; amount_cents: number; date: string; status: string;
   description: string; transfer_credit: boolean; ref_month: number; ref_year: number;
   installment_no: number | null; installment_of: number | null; card_invoice_id: string | null;
+  category_id: string | null; category_user_at: string | null; recurrence_id: string | null;
 }
 
 async function ensureInvoiceRef(
@@ -164,7 +177,7 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget): Promis
   const remoteIds = new Set(remote.map((m) => m.external_id));
 
   const ex = await db.from('transactions')
-    .select('id, external_id, kind, amount_cents, date, status, description, transfer_credit, ref_month, ref_year, installment_no, installment_of, card_invoice_id')
+    .select('id, external_id, kind, amount_cents, date, status, description, transfer_credit, ref_month, ref_year, installment_no, installment_of, card_invoice_id, category_id, category_user_at, recurrence_id')
     .eq('wallet_id', t.walletId).eq('account_id', t.account.id).eq('external_source', SOURCE).gte('date', t.importFrom);
   if (ex.error) throw ex.error;
   const existing = (ex.data ?? []) as ExistingRow[];
@@ -181,7 +194,7 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget): Promis
       const invoiceId = m.invoiceRef
         ? await ensureInvoiceRef(db, t.walletId, t.account, m.invoiceRef.refMonth, m.invoiceRef.refYear, invoiceCache)
         : null;
-      const fields = {
+      const fields: Record<string, unknown> = {
         external_id: m.external_id, kind: m.kind, amount_cents: m.amount_cents, date: m.date, status: m.status,
         description: m.description, transfer_credit: m.transfer_credit, ref_month: m.ref_month, ref_year: m.ref_year,
         installment_no: m.installment_no, installment_of: m.installment_of, card_invoice_id: invoiceId,
@@ -192,9 +205,13 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget): Promis
         row = orphans.find((o) => !seen.has(o.id) && o.kind === m.kind && Number(o.amount_cents) === m.amount_cents
           && (o.installment_no ?? null) === m.installment_no && dayDiff(o.date, m.date) <= MATCH_WINDOW_DAYS);
       }
+      // já ligado a um fixo: o tipo fica como estava, senão a baixa se perderia
+      if (row?.recurrence_id) { fields.kind = row.kind; fields.transfer_credit = row.transfer_credit; }
+      const categoryId = nextCategory({ ...m, kind: String(fields.kind) }, row ?? null, t.learned, t.categories);
+      if (categoryId !== undefined) fields.category_id = categoryId;
       if (row) {
         seen.add(row.id);
-        const changed = (Object.keys(fields) as (keyof typeof fields)[])
+        const changed = Object.keys(fields)
           .some((k) => String(fields[k] ?? '') !== String((row as unknown as Record<string, unknown>)[k] ?? ''));
         if (changed) {
           const upd = await db.from('transactions').update(fields).eq('id', row.id);
@@ -203,7 +220,7 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget): Promis
         }
       } else {
         toInsert.push({
-          ...fields, wallet_id: t.walletId, account_id: t.account.id, external_source: SOURCE, source: 'import',
+          category_id: null, ...fields, wallet_id: t.walletId, account_id: t.account.id, external_source: SOURCE, source: 'import',
           member_id: t.ownerId, created_by: t.ownerId,
         });
       }
@@ -240,6 +257,17 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
     .eq('wallet_id', walletId).not('account_id', 'is', null).not('import_from', 'is', null);
   if (links.error) throw links.error;
 
+  const [cats, chosen] = await Promise.all([
+    db.from('categories').select('id, name, kind').eq('wallet_id', walletId).eq('archived', false),
+    db.from('transactions').select('description, kind, date, category_id, category_user_at')
+      .eq('wallet_id', walletId).eq('source', 'import').not('category_user_at', 'is', null).not('category_id', 'is', null)
+      .order('category_user_at', { ascending: false }),
+  ]);
+  if (cats.error) throw cats.error;
+  if (chosen.error) throw chosen.error;
+  const categories = (cats.data ?? []) as CategoryRef[];
+  const learned = learnCategories((chosen.data ?? []) as UserChoice[]);
+
   const total: ImportResult & { accounts: number } = { created: 0, updated: 0, deleted: 0, errors: [], accounts: 0 };
   for (const l of links.data ?? []) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -252,6 +280,7 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
         walletId, account: acc, externalAccountId: l.external_account_id as string,
         importFrom: l.import_from as string, ownerId: conn?.created_by ?? null,
         creds: await credsForConnection(db, conn?.credential_id),
+        categories, learned,
       });
       total.created += r.created; total.updated += r.updated; total.deleted += r.deleted;
       total.errors.push(...r.errors);

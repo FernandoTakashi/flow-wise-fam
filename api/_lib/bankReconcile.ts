@@ -5,16 +5,9 @@
 //  2) faturas: o pagamento importado no cartão marca a fatura como paga.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { recurrenceDueISO } from './shared.js';
+import { normalizeDesc } from './text.js';
 
-/** Descrição comparável: sem acento, sem números/pontuação, maiúscula, espaços únicos. */
-export function normalizeDesc(s: string): string {
-  return (s ?? '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .toUpperCase()
-    .replace(/[^A-Z]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+export { normalizeDesc };
 
 /** Regra a partir da descrição do banco: as primeiras palavras (até ~24 letras) — estável mês a mês. */
 export function matchTextFrom(desc: string): string | null {
@@ -38,7 +31,7 @@ interface RecRow {
   id: string; kind: string; account_id: string | null; category_id: string | null; day: number;
   start_date: string; end_date: string | null; amount_cents: number; shared: boolean; match_text: string | null;
 }
-interface TxRow { id: string; account_id: string; kind: string; date: string; description: string; category_id: string | null }
+interface TxRow { id: string; account_id: string; kind: string; date: string; description: string; category_user_at: string | null }
 
 /**
  * Liga lançamentos importados a fixos com regra aprendida, nos meses desde o
@@ -59,7 +52,7 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
 
   const earliest = [...cutoffByAccount.values()].sort()[0];
   const [txs, linked] = await Promise.all([
-    db.from('transactions').select('id, account_id, kind, date, description, category_id')
+    db.from('transactions').select('id, account_id, kind, date, description, category_user_at')
       .eq('wallet_id', walletId).eq('source', 'import').is('recurrence_id', null).gte('date', earliest),
     db.from('transactions').select('recurrence_id, occ_month, occ_year')
       .eq('wallet_id', walletId).not('recurrence_id', 'is', null).gte('date', addDaysISO(earliest, -40)),
@@ -92,7 +85,8 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
         const upd = await db.from('transactions').update({
           recurrence_id: r.id, occ_month: m, occ_year: y,
           shared: r.kind === 'expense' && r.shared,
-          ...(pick.category_id ? {} : { category_id: r.category_id }),
+          // a categoria do fixo vale mais que a automática, nunca mais que a escolhida
+          ...(pick.category_user_at || !r.category_id ? {} : { category_id: r.category_id }),
         }).eq('id', pick.id);
         if (upd.error) throw upd.error;
         used.add(pick.id);

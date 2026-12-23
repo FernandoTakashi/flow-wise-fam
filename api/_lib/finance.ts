@@ -280,7 +280,7 @@ async function linkOccurrenceToImported(
   const from = addDaysISO(dueISO, -15);
   const to = addDaysISO(dueISO, 15);
   const { data, error } = await db.from('transactions')
-    .select('id, amount_cents, date, category_id, description')
+    .select('id, amount_cents, date, category_user_at, description')
     .eq('wallet_id', walletId).eq('account_id', account.id).eq('source', 'import').eq('kind', rec.kind)
     .is('recurrence_id', null).gte('date', from > managedSince ? from : managedSince).lte('date', to);
   if (error) throw error;
@@ -298,7 +298,8 @@ async function linkOccurrenceToImported(
   const { error: upErr } = await db.from('transactions').update({
     recurrence_id: rec.id, occ_month: month + 1, occ_year: year,
     shared: rec.kind === 'expense' && (shared ?? rec.shared) === true,
-    ...(pick.category_id ? {} : { category_id: rec.category_id }),
+    // a categoria do fixo vale mais que a automática, nunca mais que a escolhida
+    ...(pick.category_user_at || !rec.category_id ? {} : { category_id: rec.category_id }),
   }).eq('id', pick.id);
   if (upErr) throw upErr;
 
@@ -345,7 +346,7 @@ export interface EntryPatch {
 export async function updateEntry(bundle: WalletBundle, walletId: string, id: string, patch: EntryPatch): Promise<void> {
   const db = admin();
   const { data: current, error: curErr } = await db.from('transactions')
-    .select('id, kind, date, account_id, recurrence_id, occ_month, occ_year, source')
+    .select('id, kind, date, account_id, recurrence_id, occ_month, occ_year, source, category_id')
     .eq('id', id).eq('wallet_id', walletId).maybeSingle();
   if (curErr) throw curErr;
   if (!current) throw new Error('Lançamento não encontrado.');
@@ -358,7 +359,13 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
   const row: Record<string, unknown> = {};
   if (patch.description !== undefined) row.description = patch.description;
   if (patch.amountCents !== undefined) row.amount_cents = patch.amountCents;
-  if (patch.categoryId !== undefined) row.category_id = patch.categoryId;
+  if (patch.categoryId !== undefined) {
+    row.category_id = patch.categoryId;
+    // só conta como escolha se mudou: salvar outro campo não "trava" a categoria automática
+    if (current.source === 'import' && patch.categoryId !== current.category_id) {
+      row.category_user_at = new Date().toISOString();
+    }
+  }
   if (patch.memberId !== undefined) row.member_id = patch.memberId;
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.note !== undefined) row.note = patch.note;
