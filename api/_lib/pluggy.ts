@@ -1,6 +1,6 @@
 // Cliente mínimo da API da Pluggy (Open Finance), só leitura.
-// Plano pessoal (Meu Pluggy): os items são criados à mão no Dashboard da
-// Pluggy (Demo → Conectar Conta → MeuPluggy) e o itemId é colado no app.
+// Uso pessoal (Pluggy Passport, antigo Meu Pluggy): a pessoa conecta o banco na
+// Carteira, cria o Acesso via API e cola no app o itemId que aparece lá.
 // Docs: https://docs.pluggy.ai — auth em POST /auth, apiKey vale 2h.
 import { env } from './env.js';
 
@@ -38,7 +38,7 @@ async function apiKey(creds: PluggyCreds, force = false): Promise<string> {
     body: JSON.stringify({ clientId: creds.clientId, clientSecret: creds.clientSecret }),
   });
   if (res.status === 401 || res.status === 403 || res.status === 400) {
-    throw new PluggyError(400, 'A Pluggy recusou o Client ID/Secret — confira no Dashboard da Pluggy.');
+    throw new PluggyError(400, 'A Pluggy recusou o Client ID/Secret — confira em passport.pluggy.ai → Acesso via API.');
   }
   if (!res.ok) throw new PluggyError(502, `Falha ao autenticar na Pluggy (${res.status}).`);
   const body = (await res.json()) as { apiKey?: string };

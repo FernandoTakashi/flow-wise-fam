@@ -1,4 +1,4 @@
-// Open Finance (Pluggy / Meu Pluggy) — Ajustes › Integrações.
+// Open Finance (Pluggy Passport, antigo Meu Pluggy) — Ajustes › Integrações.
 // Cada membro cadastra a PRÓPRIA credencial da Pluggy (no plano pessoal cada
 // titular tem a sua aplicação) e conecta os próprios bancos. Cada conta do
 // banco é ligada a uma conta da carteira (ou cria uma nova) e, com a data de
@@ -154,7 +154,7 @@ export function BankConnections() {
             </span>
             <div>
               <CardTitle className="font-display text-[15.5px] font-bold">Bancos (Open Finance)</CardTitle>
-              <p className="text-[12px] text-muted-foreground">Lançamentos e saldos direto do banco, via Meu Pluggy</p>
+              <p className="text-[12px] text-muted-foreground">Lançamentos e saldos direto do banco, via Pluggy Passport</p>
             </div>
           </div>
           {state && state.connections.length > 0 && (
@@ -201,7 +201,7 @@ export function BankConnections() {
                   {c.consent_expires_at && (
                     <p className={cn('text-[11.5px]', days != null && days <= 30 ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
                       Autorização vale até {formatFullDate(c.consent_expires_at.slice(0, 10))}
-                      {days != null && days <= 30 && ` — renove no Meu Pluggy (faltam ${Math.max(0, days)} dias)`}
+                      {days != null && days <= 30 && ` — renove no Pluggy Passport (faltam ${Math.max(0, days)} dias)`}
                     </p>
                   )}
 
@@ -234,7 +234,7 @@ export function BankConnections() {
                         </button>
                       )}
                       title="Remover conexão?"
-                      description="Remove o banco só daqui do app (as contas da carteira e os lançamentos já importados ficam). Para revogar o acesso de verdade, faça isso no Meu Pluggy."
+                      description="Remove o banco só daqui do app (as contas da carteira e os lançamentos já importados ficam). Para revogar o acesso de verdade, faça isso no Pluggy Passport."
                       confirmLabel="Remover"
                       onConfirm={async () => { await post({ action: 'disconnect', connectionId: c.id }, 'Conexão removida'); }}
                     />
@@ -256,8 +256,10 @@ export function BankConnections() {
                   </Button>
                 </div>
                 <p className="text-[11.5px] text-[#7E6E66]">
-                  Autorize o banco em <strong>meu.pluggy.ai</strong>, conecte o MeuPluggy no Dashboard da Pluggy
-                  (Aplicações → Demo → Conectar Conta) e copie o ID do item em “Itens Conectados”.
+                  Em <a href="https://passport.pluggy.ai/connections" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">passport.pluggy.ai</a>,
+                  conecte o banco na Carteira. Depois, em{' '}
+                  <a href="https://passport.pluggy.ai/acesso-api" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">Acesso via API</a>,
+                  espere aparecer “Disponível na API” e copie o itemId que fica abaixo do banco.
                 </p>
               </div>
             )}
@@ -298,7 +300,7 @@ function CredentialsPanel({ state, isOwner, busy, post }: {
                 ? `Cadastrada · Client ID ${state.myCredentials.clientIdHint}`
                 : usingServer
                   ? 'Usando a credencial configurada no servidor.'
-                  : 'Cada pessoa conecta os próprios bancos com a própria conta do Meu Pluggy.'}
+                  : 'Cada pessoa conecta os próprios bancos com a própria conta do Pluggy Passport.'}
             </div>
           </div>
         </div>
@@ -328,7 +330,7 @@ function CredentialsPanel({ state, isOwner, busy, post }: {
           <Input value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="Client Secret"
             type="password" autoComplete="new-password" className="h-9 font-mono text-[12.5px]" />
           <p className="text-[11px] text-muted-foreground">
-            No Dashboard da Pluggy → Aplicações. O secret é guardado cifrado e nunca volta pro app.
+            Em passport.pluggy.ai → Acesso via API → Criar acesso. O secret só aparece uma vez lá; aqui fica guardado cifrado.
           </p>
           <div className="flex gap-2">
             <Button size="sm" disabled={busy || !clientId.trim() || !clientSecret.trim() || !state.credsKeyConfigured} onClick={save}>Salvar</Button>
