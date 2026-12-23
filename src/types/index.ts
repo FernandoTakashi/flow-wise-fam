@@ -191,15 +191,4 @@ export interface MonthlyFilter {
   year: number;
 }
 
-/** Saldo líquido de um membro na divisão de despesas (positivo = tem a receber). */
-export interface MemberBalance {
-  memberId: UUID;
-  netCents: number;
-}
 
-/** Sugestão de acerto: `fromId` paga `amountCents` a `toId`. */
-export interface Settlement {
-  fromId: UUID;
-  toId: UUID;
-  amountCents: number;
-}

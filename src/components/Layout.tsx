@@ -10,7 +10,7 @@ import { PageHeaderProvider, usePageHeader } from './PageHeader';
 import { OnboardingWizard } from './OnboardingWizard';
 import { Button } from '@/components/ui/button';
 import {
-  Menu as MenuIcon, X, LogOut, LayoutDashboard, Plus, Repeat, CreditCard,
+  Menu as MenuIcon, X, LogOut, LayoutDashboard, ArrowLeftRight, Repeat, CreditCard,
 } from 'lucide-react';
 
 const MONTH_SCOPED_ROUTES = ['/', '/lancamentos', '/receitas', '/fixos', '/cartoes'];
@@ -30,6 +30,7 @@ const ROUTE_TITLES: Record<string, string> = {
 
 const MOBILE_PRIMARY = [
   { title: 'Início', href: '/', icon: LayoutDashboard, exact: true },
+  { title: 'Lançamentos', href: '/lancamentos', icon: ArrowLeftRight },
   { title: 'Fixos', href: '/fixos', icon: Repeat },
   { title: 'Cartões', href: '/cartoes', icon: CreditCard },
 ];
@@ -43,7 +44,7 @@ function TabItem({ item, location, onClick }: {
   const active = item.exact ? location.pathname === item.href : location.pathname.startsWith(item.href);
   return (
     <Link to={item.href} onClick={onClick}
-      className={cn('flex w-16 flex-col items-center gap-1 text-[10.5px] font-semibold',
+      className={cn('flex min-w-16 flex-col items-center gap-1 text-[10.5px] font-semibold',
         active ? 'text-[#D24E36]' : 'text-[#7E6E66]')}>
       <Icon className="h-[25px] w-[25px]" />
       {item.title}
@@ -93,19 +94,7 @@ function MobileNav() {
       )}
 
       <div className="fixed bottom-0 left-0 right-0 z-50 flex h-[calc(86px+env(safe-area-inset-bottom))] items-start justify-around border-t border-[#EAE1DA] bg-background px-2 pt-2.5 md:hidden">
-        {MOBILE_PRIMARY.slice(0, 2).map((item) => (
-          <TabItem key={item.href} item={item} location={location} onClick={() => setMenuOpen(false)} />
-        ))}
-
-        <Link to="/lancamentos?new=1" onClick={() => setMenuOpen(false)}
-          className="flex w-16 flex-col items-center gap-1 text-[10.5px] font-semibold text-[#D24E36]">
-          <span className="flex h-[46px] w-[46px] items-center justify-center rounded-full bg-primary text-white">
-            <Plus className="h-[30px] w-[30px]" />
-          </span>
-          Lançar
-        </Link>
-
-        {MOBILE_PRIMARY.slice(2).map((item) => (
+        {MOBILE_PRIMARY.map((item) => (
           <TabItem key={item.href} item={item} location={location} onClick={() => setMenuOpen(false)} />
         ))}
 

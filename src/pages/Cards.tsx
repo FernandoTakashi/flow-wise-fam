@@ -139,7 +139,7 @@ export default function Cards() {
 
       {cards.length === 0 ? (
         <EmptyState icon={<CardIcon className="h-10 w-10" />} title="Nenhum cartão cadastrado"
-          hint="Adicione um cartão para lançar compras parceladas e controlar faturas." />
+          hint="Conecte o banco em Ajustes › Integrações, ou adicione um cartão aqui." />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {cards.map((card, idx) => {

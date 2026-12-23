@@ -20,7 +20,7 @@ export default function Dashboard() {
   const {
     loading, selectedMonth, today, monthSummary, cards, invoiceView, recurrenceOccurrences,
     spendingAccounts, members, memberName, userId, isPeriodLocked, spendByMember, jointSpendCents, unassignedSpendCents,
-    payCardInvoice, markRecurrenceOccurrence, memberBalances,
+    payCardInvoice, markRecurrenceOccurrence,
     accountBalanceCents, cardAvailableCents,
   } = useFinance();
   const { toast } = useToast();
@@ -49,7 +49,6 @@ export default function Dashboard() {
       .filter((x) => x.view.status !== 'paid' && (x.view.postedCents > 0 || x.view.projectedCents > 0)),
     [cards, invoiceView, month, year],
   );
-  const balances = useMemo(() => memberBalances().filter((b) => b.netCents !== 0), [memberBalances]);
   const ranking = useMemo(() => {
     const indiv = spendByMember(month, year)
       .filter((r) => r.totalCents > 0)
@@ -286,50 +285,34 @@ export default function Dashboard() {
             </div>
           )}
 
-          {(ranking.length > 0 || balances.length > 0) && (
+          {ranking.length > 0 && (
             <div className="overflow-hidden rounded-[18px] border border-border bg-card">
               <div className="px-[22px] pb-3 pt-[18px]">
                 <div className="font-display text-[15.5px] font-bold text-foreground">Quem gastou mais</div>
                 <div className="text-[12px] text-muted-foreground">Despesas de {mesLower} · cartão pelo mês da fatura</div>
               </div>
 
-              {ranking.length > 0 && (
-                <div className="space-y-3 px-[22px] pb-4">
-                  {ranking.map((r, i) => (
-                    <div key={r.key} className="space-y-1.5">
-                      <div className="flex justify-between">
-                        <span className="text-[13px] font-semibold text-foreground">{r.label}</span>
-                        <span className="text-[13px] tabular-nums text-muted-foreground">{formatBRL(r.totalCents)}</span>
-                      </div>
-                      <div className="h-[7px] overflow-hidden rounded-full bg-[#F1E8E1]">
-                        <div
-                          className={cn('h-full rounded-full', r.key === '__none__' ? 'bg-[#E2D7CF]' : i === 0 ? 'bg-[#221A17]' : 'bg-[#C6B4AA]')}
-                          style={{ width: `${rankTop > 0 ? Math.max(4, (r.totalCents / rankTop) * 100) : 0}%` }}
-                        />
-                      </div>
+              <div className="space-y-3 px-[22px] pb-4">
+                {ranking.map((r, i) => (
+                  <div key={r.key} className="space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-[13px] font-semibold text-foreground">{r.label}</span>
+                      <span className="text-[13px] tabular-nums text-muted-foreground">{formatBRL(r.totalCents)}</span>
                     </div>
-                  ))}
-                  {ranking.some((r) => r.key === '__none__') && (
-                    <p className="text-[12px] text-muted-foreground">
-                      O banco não diz quem gastou. Se quiser separar, toque em “Quem?” no lançamento.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {balances.length > 0 && (
-                <div className="space-y-2 border-t border-[#F1E8E1] px-[22px] py-4">
-                  <div className="text-[12.5px] font-bold uppercase tracking-[0.06em] text-[#7E6E66]">Divisão entre membros</div>
-                  {balances.map((b) => (
-                    <div key={b.memberId} className="flex items-center justify-between rounded-xl border border-[#DCEDE7] bg-[#F4F9F7] px-3.5 py-3">
-                      <span className="text-[13px] font-semibold text-[#1F6B67]">
-                        {memberName(b.memberId)} {b.netCents > 0 ? 'tem a receber' : 'deve'}
-                      </span>
-                      <span className="text-[15px] font-bold tabular-nums text-[#1F6B67]">{formatBRL(Math.abs(b.netCents))}</span>
+                    <div className="h-[7px] overflow-hidden rounded-full bg-[#F1E8E1]">
+                      <div
+                        className={cn('h-full rounded-full', r.key === '__none__' ? 'bg-[#E2D7CF]' : i === 0 ? 'bg-[#221A17]' : 'bg-[#C6B4AA]')}
+                        style={{ width: `${rankTop > 0 ? Math.max(4, (r.totalCents / rankTop) * 100) : 0}%` }}
+                      />
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
+                ))}
+                {ranking.some((r) => r.key === '__none__') && (
+                  <p className="text-[12px] text-muted-foreground">
+                    O banco não diz quem gastou. Se quiser separar, toque em “Quem?” no lançamento.
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>

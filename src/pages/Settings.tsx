@@ -401,7 +401,7 @@ function MembersTab() {
     <Card className="max-w-xl">
       <CardHeader className="p-[22px] pb-3">
         <CardTitle className="font-display text-[15.5px] font-bold">Membros</CardTitle>
-        <p className="text-[12px] text-muted-foreground">Quem enxerga e lança em {wallet?.name ?? 'esta carteira'}</p>
+        <p className="text-[12px] text-muted-foreground">Quem participa de {wallet?.name ?? 'esta carteira'}</p>
       </CardHeader>
       <CardContent className="p-0">
         {members.map((m) => (

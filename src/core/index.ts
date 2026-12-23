@@ -15,11 +15,11 @@ export { recurrenceOccurrences } from './recurrences';
 export { monthSummary } from './summary';
 export { everydaySpend, projection } from './projection';
 export {
-  spendByMember, jointSpendCents, unassignedSpendCents, memberBalances, settlements,
+  spendByMember, jointSpendCents, unassignedSpendCents,
   whoOf, whoPatch, WHO_JOINT, WHO_NONE,
 } from './members';
 export { totalInvestedCents, investmentMonthlyYieldCents } from './investments';
-export { isPeriodLocked, wouldOverdraw, wouldExceedLimit } from './guards';
+export { isPeriodLocked } from './guards';
 export { monthTxByDate, monthTxByRef, monthTxForList, listMonthOf } from './transactions';
 export { spendFilter, cumulativeSpend } from './spending';
 export { computeBudget, fixedIncomeCents, investedCents } from './budget';

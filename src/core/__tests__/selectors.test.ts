@@ -3,8 +3,8 @@ import type { Account, CardInvoice, Recurrence, Transaction, WalletMember } from
 import type { FinanceData } from '@/core';
 import {
   accountBalance, cardCommitted, cardAvailableCents, computeInvoiceView, recurrenceOccurrences,
-  monthSummary, spendByMember, jointSpendCents, unassignedSpendCents, whoOf, whoPatch, settlements, memberBalances,
-  wouldOverdraw, wouldExceedLimit, isPeriodLocked, monthTxForList,
+  monthSummary, spendByMember, jointSpendCents, unassignedSpendCents, whoOf, whoPatch,
+  isPeriodLocked, monthTxForList,
 } from '@/core';
 
 // --- factories -------------------------------------------------------------
@@ -112,17 +112,6 @@ describe('guards', () => {
     periodLocks: [{ walletId: 'w', refMonth: 5, refYear: 2026, lockedBy: null, lockedAt: '' }],
   });
 
-  it('wouldOverdraw', () => {
-    expect(wouldOverdraw(d, 'c', 9000)).toBe(false);
-    expect(wouldOverdraw(d, 'c', 11000)).toBe(true);
-    expect(wouldOverdraw(d, 'card', 999999)).toBe(false); // cartão nunca "overdraw"
-  });
-
-  it('wouldExceedLimit', () => {
-    expect(wouldExceedLimit(d, 'card', 5000)).toBe(false);   // 45k + 5k = 50k, no limite
-    expect(wouldExceedLimit(d, 'card', 6000)).toBe(true);    // passa de 50k
-  });
-
   it('isPeriodLocked por mês 0-index', () => {
     expect(isPeriodLocked(d.periodLocks, 4, 2026)).toBe(true);  // maio
     expect(isPeriodLocked(d.periodLocks, 5, 2026)).toBe(false); // junho
@@ -220,26 +209,6 @@ describe('spend por membro', () => {
   it('jointSpendCents soma só os shared do mês', () => {
     expect(jointSpendCents(d, 5, 2026)).toBe(50000);
     expect(jointSpendCents(d, 4, 2026)).toBe(0);
-  });
-});
-
-// --- memberBalances / settlements ------------------------------
-describe('settlements', () => {
-  it('divide via splits e casa devedor/credor', () => {
-    const d = base({
-      members: [member('u1'), member('u2')],
-      transactions: [tx({
-        kind: 'expense', status: 'cleared', memberId: 'u1', amountCents: 10000,
-        splits: [
-          { id: 's1', transactionId: 't', memberId: 'u1', shareCents: 5000 },
-          { id: 's2', transactionId: 't', memberId: 'u2', shareCents: 5000 },
-        ],
-      })],
-    });
-    const bal = memberBalances(d);
-    expect(bal.find((b) => b.memberId === 'u1')!.netCents).toBe(5000);
-    expect(bal.find((b) => b.memberId === 'u2')!.netCents).toBe(-5000);
-    expect(settlements(d)).toEqual([{ fromId: 'u2', toId: 'u1', amountCents: 5000 }]);
   });
 });
 

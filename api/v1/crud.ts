@@ -7,8 +7,8 @@
 // vez de um arquivo por recurso, despachamos pelo campo `resource`.
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
-  loadWalletBundle, insertEntry, updateEntry, deleteEntry, createRecurrence,
-  type EntryInput, type EntryPatch,
+  loadWalletBundle, updateEntry, deleteEntry, createRecurrence,
+  type EntryPatch,
 } from '../_lib/finance.js';
 import { requireMember, requireRowInWallet, requireUser } from './_util.js';
 
@@ -30,7 +30,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     switch (resource) {
-      case 'transaction': await transaction(req, res, walletId, user.id, body); return;
+      case 'transaction': await transaction(req, res, walletId, body); return;
       case 'recurrence': await recurrence(req, res, db, walletId, body); return;
       case 'account': await account(req, res, db, walletId, body); return;
       case 'category': await category(req, res, db, walletId, body); return;
@@ -47,25 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 }
 
 // --- transaction -----------------------------------------------------------
-async function transaction(req: VercelRequest, res: VercelResponse, walletId: string, userId: string, body: Body) {
-  if (req.method === 'POST') {
-    if (!body.kind || !body.accountId || !body.amountCents || body.amountCents <= 0 || !body.dateISO) {
-      res.status(400).json({ error: 'invalid_entry' }); return;
-    }
-    const bundle = await loadWalletBundle(walletId);
-    const entry: EntryInput = {
-      kind: body.kind, description: body.description ?? '', amountCents: body.amountCents,
-      accountId: body.accountId, categoryId: body.categoryId ?? null, dateISO: body.dateISO,
-      note: body.note ?? null, installments: body.installments ?? null,
-      installmentStart: body.installmentStart ?? null, shared: body.shared ?? null,
-      memberId: body.memberId ?? null, status: body.status ?? 'cleared',
-      refMonth: body.refMonth ?? null, refYear: body.refYear ?? null,
-      budgetGroup: body.budgetGroup ?? null,
-    };
-    const result = await insertEntry(bundle, walletId, userId, entry, 'app');
-    res.status(200).json(result);
-    return;
-  }
+async function transaction(req: VercelRequest, res: VercelResponse, walletId: string, body: Body) {
   if (req.method === 'PATCH') {
     if (!body.id) { res.status(400).json({ error: 'missing_id' }); return; }
     const bundle = await loadWalletBundle(walletId);

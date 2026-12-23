@@ -1,7 +1,7 @@
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, ArrowDownCircle, ArrowUpCircle, Repeat, CreditCard, PiggyBank,
-  TrendingUp, BarChart3, Settings, Plus, LogOut, Users2, Target,
+  TrendingUp, BarChart3, Settings, LogOut, Users2, Target,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/hooks/use-toast';
@@ -64,7 +64,6 @@ function initials(name?: string | null) {
 }
 
 export function Sidebar() {
-  const navigate = useNavigate();
   const { toast } = useToast();
   const {
     wallet, profile, cards, selectedMonth, recurrenceOccurrences, monthTransactionsByRef,
@@ -93,16 +92,6 @@ export function Sidebar() {
           <div className="whitespace-nowrap text-[11.5px] text-on-ink-muted">Finanças da família</div>
         </div>
       </div>
-
-      {/* CTA */}
-      <button
-        type="button"
-        onClick={() => navigate('/lancamentos')}
-        className="mt-[22px] flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[14.5px] font-semibold text-white transition-colors hover:bg-primary-dark"
-      >
-        <Plus className="h-5 w-5" />
-        Novo lançamento
-      </button>
 
       {/* navegação */}
       <nav className="mt-[22px] flex-1 space-y-[18px] overflow-y-auto">

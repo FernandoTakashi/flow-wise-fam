@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { monthTxForList, whoOf, whoPatch, WHO_NONE } from '@/core';
 import { WhoPicker } from '@/components/WhoPicker';
@@ -14,11 +13,11 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import { formatBRL, splitInstallments } from '@/lib/money';
+import { formatBRL } from '@/lib/money';
 import { formatDayMonth, isoParts, MONTHS_PT, resolveInvoiceRef } from '@/lib/dates';
 import { cn, SHEET_DIALOG_CLASS } from '@/lib/utils';
 import type { Transaction } from '@/types';
-import { Plus, Pencil, Trash2, ArrowLeftRight, ArrowRightLeft, AlertTriangle, Lock, Search, Landmark } from 'lucide-react';
+import { Pencil, Trash2, ArrowLeftRight, Lock, Search, Landmark } from 'lucide-react';
 
 type Kind = 'income' | 'expense';
 
@@ -34,8 +33,6 @@ interface FormState {
   /** quem gastou: id do membro, WHO_JOINT ou WHO_NONE (padrão — o banco não diz) */
   who: string;
   description: string;
-  installments: string;
-  installmentStart: string;
   /** Orçamento 50/30/20: '' = usa o padrão da categoria. */
   budgetGroup: '' | 'necessidade' | 'desejo';
 }
@@ -45,18 +42,17 @@ const emptyForm = (dateISO: string): FormState => {
   return {
     kind: 'expense', accountId: '', amountCents: 0, dateISO,
     refMonth: m + 1, refYear: y, refAuto: true,
-    categoryId: '', who: WHO_NONE, description: '', installments: '1', installmentStart: '1',
+    categoryId: '', who: WHO_NONE, description: '',
     budgetGroup: '',
   };
 };
 
-const COLS = 'grid-cols-[minmax(0,1fr)_78px_132px_124px_104px_122px_72px]';
+const COLS = 'grid-cols-[minmax(0,1fr)_64px_132px_116px_126px_110px_64px]';
 
 export default function Transactions({ kind = 'expense', embedded = false }: { kind?: Kind; embedded?: boolean }) {
   const {
     loading, selectedMonth, today, transactions, accounts, spendingAccounts, cards, activeCategories,
-    members, userId, accountName, categoryName, memberName, isPeriodLocked, wouldOverdraw, wouldExceedLimit,
-    addTransaction, updateTransaction, deleteTransaction, createTransfer,
+    accountName, categoryName, memberName, isPeriodLocked, updateTransaction, deleteTransaction,
   } = useFinance();
   const { toast } = useToast();
   const { month, year } = selectedMonth;
@@ -73,14 +69,6 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
   const [filterAccountId, setFilterAccountId] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState('');
   const [filterMemberId, setFilterMemberId] = useState('');
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  const [showTransfer, setShowTransfer] = useState(false);
-  const [transferForm, setTransferForm] = useState(() => ({
-    fromAccountId: '', toAccountId: '', amountCents: 0, dateISO: today, description: '', memberId: '',
-  }));
-  const [transferBusy, setTransferBusy] = useState(false);
-
   // Empate na mesma data: mantém a ordem em que foram lançados (o back já manda
   // nessa ordem — ver snapshot.ts), não reordena por outro critério. O comparador
   // precisa devolver 0 no empate pro sort (estável) preservar essa ordem.
@@ -131,48 +119,19 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
     return { income, expense, net: income - expense };
   }, [monthTx]);
 
-  // Abre o formulário direto quando vem do botão "Lançar" da tab bar mobile
-  // (/lancamentos?new=1). O próprio efeito remove o parâmetro assim que abre,
-  // então clicar de novo (já na tela) volta a disparar — sem precisar de um
-  // ref "já abri uma vez" (que travava aberturas seguintes pra sempre).
-  useEffect(() => {
-    if (searchParams.get('new') !== '1') return;
-    if (!locked) {
-      setForm({
-        ...emptyForm(today), kind,
-        accountId: spendingAccounts[0]?.id ?? accounts[0]?.id ?? '',
-      });
-      setEditing(null);
-      setShowForm(true);
-    }
-    searchParams.delete('new');
-    setSearchParams(searchParams, { replace: true });
-  }, [searchParams, setSearchParams, locked, today, kind, spendingAccounts, accounts]);
-
   if (loading) return <div className="h-64 animate-pulse rounded-[16px] bg-muted" />;
 
   const selectedAccount = accounts.find((a) => a.id === form.accountId);
   const isCard = selectedAccount?.kind === 'card';
-  const nInst = isCard ? Math.max(1, parseInt(form.installments, 10) || 1) : 1;
   const categoriesForKind = activeCategories.filter((c) => c.kind === form.kind);
   const cardRef = isCard && selectedAccount ? resolveInvoiceRef(form.dateISO, selectedAccount.closingDay ?? 1) : null;
-  const overdrawWarn = !editing && form.kind === 'expense' && !isCard && form.accountId && form.amountCents > 0
-    && wouldOverdraw(form.accountId, form.amountCents);
-  const limitWarn = !editing && form.kind === 'expense' && isCard && form.accountId && form.amountCents > 0
-    && wouldExceedLimit(form.accountId, form.amountCents);
-
   const resetForm = () => { setForm({ ...emptyForm(today), kind }); setEditing(null); setShowForm(false); };
-  const openNew = () => {
-    setForm({ ...emptyForm(today), kind, accountId: spendingAccounts[0]?.id ?? accounts[0]?.id ?? '' });
-    setEditing(null); setShowForm(true);
-  };
   const openEdit = (t: Transaction) => {
     setEditing(t);
     setForm({
       kind: t.kind === 'income' ? 'income' : 'expense', accountId: t.accountId, amountCents: t.amountCents,
       dateISO: t.date, refMonth: t.refMonth, refYear: t.refYear, refAuto: false,
       categoryId: t.categoryId ?? '', who: whoOf(t), description: t.description,
-      installments: '1', installmentStart: '1',
       budgetGroup: t.budgetGroup ?? '',
     });
     setShowForm(true);
@@ -185,16 +144,17 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editing) return;
     if (!form.accountId || form.amountCents <= 0) { toast({ title: 'Preencha conta e valor', variant: 'destructive' }); return; }
     setBusy(true);
     try {
-      if (editing?.source === 'import') {
+      if (editing.source === 'import') {
         // valor, data, conta e descrição são do banco: manda só a classificação
         await updateTransaction(editing.id, {
           categoryId: form.categoryId || null, ...whoPatch(form.who), budgetGroup: form.budgetGroup || null,
         });
         toast({ title: 'Lançamento atualizado' });
-      } else if (editing) {
+      } else {
         await updateTransaction(editing.id, {
           accountId: form.accountId, amountCents: form.amountCents, dateISO: form.dateISO,
           refMonth: form.refMonth, refYear: form.refYear,
@@ -202,15 +162,6 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
           description: form.description, budgetGroup: form.budgetGroup || null,
         });
         toast({ title: 'Lançamento atualizado' });
-      } else {
-        await addTransaction({
-          kind: form.kind, accountId: form.accountId, amountCents: form.amountCents, dateISO: form.dateISO,
-          refMonth: form.refAuto ? undefined : form.refMonth, refYear: form.refAuto ? undefined : form.refYear,
-          categoryId: form.categoryId || null, ...whoPatch(form.who), description: form.description,
-          installments: nInst, installmentStart: parseInt(form.installmentStart, 10) || 1,
-          budgetGroup: form.budgetGroup || null,
-        });
-        toast({ title: 'Lançamento registrado' });
       }
       resetForm();
     } catch (err) {
@@ -218,39 +169,6 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
     } finally { setBusy(false); }
   };
 
-  const openTransfer = () => {
-    setTransferForm({
-      fromAccountId: spendingAccounts[0]?.id ?? '', toAccountId: spendingAccounts[1]?.id ?? '',
-      amountCents: 0, dateISO: today, description: '', memberId: userId ?? '',
-    });
-    setShowTransfer(true);
-  };
-  const resetTransfer = () => setShowTransfer(false);
-  const transferOverdrawWarn = transferForm.fromAccountId && transferForm.amountCents > 0
-    && wouldOverdraw(transferForm.fromAccountId, transferForm.amountCents);
-
-  const submitTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!transferForm.fromAccountId || !transferForm.toAccountId || transferForm.amountCents <= 0) {
-      toast({ title: 'Preencha as contas e o valor', variant: 'destructive' }); return;
-    }
-    if (transferForm.fromAccountId === transferForm.toAccountId) {
-      toast({ title: 'Escolha duas contas diferentes', variant: 'destructive' }); return;
-    }
-    setTransferBusy(true);
-    try {
-      await createTransfer(
-        transferForm.fromAccountId, transferForm.toAccountId, transferForm.amountCents, transferForm.dateISO,
-        transferForm.memberId || null, transferForm.description,
-      );
-      toast({ title: 'Transferência registrada' });
-      resetTransfer();
-    } catch (err) {
-      toast({ title: 'Erro', description: (err as Error).message, variant: 'destructive' });
-    } finally { setTransferBusy(false); }
-  };
-
-  const newLabel = isIncome ? 'Nova receita' : 'Novo lançamento';
   const filterCategories = activeCategories.filter((c) => c.kind === kind);
   const filterAccounts = [...spendingAccounts, ...cards];
   const hasActiveFilter = !!search || !!filterAccountId || !!filterCategoryId || !!filterMemberId;
@@ -263,14 +181,14 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
       {!embedded && (
         <OnboardingTip pageKey={isIncome ? 'receitas' : 'lancamentos'} title={isIncome ? 'Todo recebimento entra aqui' : 'Todo gasto entra aqui'}>
           {isIncome
-            ? 'Lance salário, extras ou qualquer entrada avulsa. Recebimento fixo todo mês? Cadastre em Fixos em vez de lançar na mão.'
+            ? 'Os recebimentos chegam do banco sozinhos. Recebimento fixo todo mês? Cadastre em Recorrentes pra ele entrar na projeção.'
             : 'Os gastos chegam do banco sozinhos, já com categoria. Se quiser, toque em “Quem?” pra dizer quem gastou ou em Editar pra trocar a categoria — nada disso é obrigatório.'}
         </OnboardingTip>
       )}
 
       {locked && !embedded && (
         <div className="flex items-center gap-2 rounded-[12px] border border-[#F2C98A] bg-[#F3EBE5] p-3 text-[12.5px] text-[#5C4C45]">
-          <Lock className="h-4 w-4 shrink-0 text-[#8A6A57]" /> Mês fechado — lançamentos com competência aqui não podem ser criados ou editados. Reabra em Ajustes › Períodos.
+          <Lock className="h-4 w-4 shrink-0 text-[#8A6A57]" /> Mês fechado — lançamentos com competência aqui não podem ser editados. Reabra em Ajustes › Períodos.
         </div>
       )}
 
@@ -297,10 +215,6 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
             className="h-10 w-full rounded-[11px] border border-border bg-card pl-10 pr-3 text-[13.5px] text-foreground outline-none placeholder:text-[#A9968C] focus:border-primary"
           />
         </div>
-        <Button variant="outline" onClick={openTransfer} disabled={locked || spendingAccounts.length < 2} className="shrink-0">
-          <ArrowRightLeft className="mr-2 h-4 w-4" /> Transferir
-        </Button>
-        <Button onClick={openNew} disabled={locked} className="shrink-0"><Plus className="mr-2 h-4 w-4" /> {newLabel}</Button>
       </div>
 
       {/* filtros */}
@@ -336,7 +250,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
       {rows.length === 0 ? (
         <EmptyState icon={<ArrowLeftRight className="h-10 w-10" />}
           title={hasActiveFilter ? 'Nada encontrado' : isIncome ? 'Nenhuma entrada neste mês' : 'Nenhuma saída neste mês'}
-          hint={hasActiveFilter ? 'Tente outro termo ou limpe os filtros.' : isIncome ? 'Registre salário, freelas, reembolsos…' : 'Registre compras, contas, pagamentos…'} />
+          hint={hasActiveFilter ? 'Tente outro termo ou limpe os filtros.' : 'O que cair no banco aparece aqui sozinho.'} />
       ) : (
         <>
           {/* tabela desktop */}
@@ -452,12 +366,12 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
         </>
       )}
 
-      {/* dialog nova/editar */}
+      {/* dialog editar */}
       <Dialog open={showForm} onOpenChange={(o) => (o ? setShowForm(true) : resetForm())}>
         <DialogContent className={cn('sm:max-w-lg', SHEET_DIALOG_CLASS)}>
           <div className="mx-auto mb-1 h-[5px] w-11 shrink-0 rounded-full bg-[#DDD1C9] sm:hidden" />
           <DialogHeader>
-            <DialogTitle>{editing ? 'Editar' : 'Nova'} {isIncome ? 'entrada' : 'saída'}</DialogTitle>
+            <DialogTitle>Editar {isIncome ? 'entrada' : 'saída'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-4">
             {editing?.source === 'import' && (
@@ -567,115 +481,10 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
               </div>
             )}
 
-            {!editing && isCard && (
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label>Total de parcelas</Label>
-                    <Input type="number" min="1" max="60" value={form.installments}
-                      onChange={(e) => setForm((f) => ({ ...f, installments: e.target.value }))} className="text-center" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Está na parcela nº</Label>
-                    <Input type="number" min="1" max={form.installments || '1'} value={form.installmentStart}
-                      onChange={(e) => setForm((f) => ({ ...f, installmentStart: e.target.value }))}
-                      className="text-center" disabled={nInst <= 1} />
-                  </div>
-                </div>
-                {nInst > 1 && form.amountCents > 0 && (() => {
-                  const p = splitInstallments(form.amountCents, nInst);
-                  const s = Math.min(Math.max(1, parseInt(form.installmentStart, 10) || 1), nInst);
-                  return (
-                    <p className="text-[11px] text-muted-foreground">
-                      {nInst}× de {formatBRL(p[0])}{p[nInst - 1] !== p[0] && ` (última ${formatBRL(p[nInst - 1])})`}
-                      {s > 1 && ` · lança só as parcelas ${s} a ${nInst} (${nInst - s + 1} restantes, a partir deste mês)`}
-                    </p>
-                  );
-                })()}
-              </div>
-            )}
-
-            {(overdrawWarn || limitWarn) && (
-              <p className="flex items-start gap-2 rounded-[12px] border border-[#E7B7A6] bg-[#FBE9E4] p-3 text-[12px] text-[#8A3B25]">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {overdrawWarn
-                  ? 'Saldo insuficiente nesta conta — ajuste o valor ou escolha outra conta.'
-                  : 'Ultrapassa o limite do cartão — ajuste o valor ou escolha outra forma de pagamento.'}
-              </p>
-            )}
-
             <DialogFooter>
               <Button type="button" variant="outline" onClick={resetForm}>Cancelar</Button>
-              <Button type="submit" disabled={busy || !!overdrawWarn || !!limitWarn}>
-                {busy ? 'Salvando…' : editing ? 'Salvar' : 'Registrar'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* dialog transferência entre contas */}
-      <Dialog open={showTransfer} onOpenChange={(o) => (o ? setShowTransfer(true) : resetTransfer())}>
-        <DialogContent className={cn('sm:max-w-md', SHEET_DIALOG_CLASS)}>
-          <DialogHeader><DialogTitle>Transferir entre contas</DialogTitle></DialogHeader>
-          <form onSubmit={submitTransfer} className="space-y-4">
-            <p className="text-[12px] text-muted-foreground">
-              Move dinheiro de uma conta pra outra — não entra como receita nem despesa. Pra cartão, use "Pagar fatura" em Cartões.
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>De</Label>
-                <Select value={transferForm.fromAccountId} onValueChange={(v) => setTransferForm((f) => ({ ...f, fromAccountId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Origem" /></SelectTrigger>
-                  <SelectContent>{spendingAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Para</Label>
-                <Select value={transferForm.toAccountId} onValueChange={(v) => setTransferForm((f) => ({ ...f, toAccountId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Destino" /></SelectTrigger>
-                  <SelectContent>
-                    {spendingAccounts.filter((a) => a.id !== transferForm.fromAccountId)
-                      .map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Valor</Label>
-                <MoneyInput valueCents={transferForm.amountCents}
-                  onChangeCents={(c) => setTransferForm((f) => ({ ...f, amountCents: c }))} autoFocus required />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Data</Label>
-                <Input type="date" value={transferForm.dateISO}
-                  onChange={(e) => setTransferForm((f) => ({ ...f, dateISO: e.target.value }))} required />
-              </div>
-            </div>
-            {transferOverdrawWarn && (
-              <p className="flex items-start gap-2 rounded-[12px] border border-[#E7B7A6] bg-[#FBE9E4] p-3 text-[12px] text-[#8A3B25]">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Saldo insuficiente na conta de origem — ajuste o valor ou escolha outra conta.
-              </p>
-            )}
-            <div className="space-y-1.5">
-              <Label>Descrição</Label>
-              <Input value={transferForm.description}
-                onChange={(e) => setTransferForm((f) => ({ ...f, description: e.target.value }))}
-                placeholder="Opcional — ex: Reserva de emergência" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Quem fez</Label>
-              <Select value={transferForm.memberId} onValueChange={(v) => setTransferForm((f) => ({ ...f, memberId: v }))}>
-                <SelectTrigger><SelectValue placeholder="Opcional" /></SelectTrigger>
-                <SelectContent>{members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.profile?.name ?? '—'}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={resetTransfer}>Cancelar</Button>
-              <Button type="submit" disabled={transferBusy || !!transferOverdrawWarn}>
-                {transferBusy ? 'Transferindo…' : 'Transferir'}
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Salvando…' : 'Salvar'}
               </Button>
             </DialogFooter>
           </form>

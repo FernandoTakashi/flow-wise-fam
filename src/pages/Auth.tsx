@@ -233,7 +233,7 @@ export default function AuthPage() {
             <p className="mt-2 text-[14.5px] leading-[1.45] text-[#5C4C45]">
               {isRegister
                 ? 'Crie sua conta — a carteira da família é criada junto.'
-                : 'Acesse sua carteira para lançar gastos, acompanhar as faturas e a projeção do mês.'}
+                : 'Acesse sua carteira para acompanhar os gastos, as faturas e a projeção do mês.'}
             </p>
           </div>
         </div>

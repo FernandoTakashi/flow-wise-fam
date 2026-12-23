@@ -13,7 +13,7 @@ import type {
 } from '@/core';
 import type {
   Account, AccountKind, BudgetGroup, CardInvoice, Category, CategoryBudget, CategoryKind, InvoiceStatus,
-  Investment, MemberBalance, MonthlyFilter, PeriodLock, Profile, Recurrence, Settlement, Transaction, TxKind,
+  Investment, MonthlyFilter, PeriodLock, Profile, Recurrence, Transaction, TxKind,
   TxStatus, UUID, Wallet, WalletMember, WalletSettings,
 } from '@/types';
 
@@ -232,12 +232,8 @@ interface FinanceApi {
   /** gasto do mês sem ninguém definido em "quem gastou" */
   unassignedSpendCents(month: number, year: number): number;
   isPeriodLocked(month: number, year: number): boolean;
-  wouldOverdraw(accountId: UUID, amountCents: number): boolean;
-  wouldExceedLimit(cardId: UUID, amountCents: number): boolean;
   totalInvestedCents(): number;
   investmentMonthlyYieldCents(): number;
-  memberBalances(): MemberBalance[];
-  settlements(): Settlement[];
   budgetSummary(month: number, year: number): BudgetSummary;
 
   updateProfile(patch: { name: string }): Promise<void>;
@@ -261,12 +257,9 @@ interface FinanceApi {
   /** Remove o valor salvo — volta a usar a sugestão automática (média dos últimos 3 meses). */
   clearCategoryBudget(categoryId: UUID): Promise<void>;
 
-  addTransaction(input: NewTransaction): Promise<void>;
   updateTransaction(id: UUID, patch: Partial<NewTransaction>): Promise<void>;
   deleteTransaction(id: UUID): Promise<void>;
   setTransactionStatus(id: UUID, status: TxStatus): Promise<void>;
-  /** Move dinheiro entre duas contas (nenhuma pode ser cartão — pra cartão, use payCardInvoice). Não conta como receita/despesa. */
-  createTransfer(fromAccountId: UUID, toAccountId: UUID, amountCents: number, dateISO: string, memberId: UUID | null, description?: string): Promise<void>;
   /** `realAmountCents` = valor conferido (banco/fatura real), se diferente da soma dos lançamentos — cria um ajuste automático pela diferença. */
   payCardInvoice(cardId: UUID, month: number, year: number, fromAccountId: UUID, dateISO: string, memberId: UUID | null, realAmountCents?: number | null): Promise<void>;
   unpayCardInvoice(invoiceId: UUID): Promise<void>;
@@ -573,56 +566,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   };
 
   // --- transações --------------------------------------------
-  const addTransaction: FinanceApi['addTransaction'] = async (input) => {
-    const wid = requireWallet();
-    const account = accounts.find((a) => a.id === input.accountId);
-    if (!account) throw new Error('Conta inválida.');
-
-    const isCard = account.kind === 'card';
-
-    // limites rígidos: mensagem amigável na hora, sem esperar o round-trip da
-    // API (o banco também barra do lado de lá, via enforce_spend_limits).
-    if (input.kind === 'expense' && (input.status ?? 'cleared') === 'cleared') {
-      if (isCard && account.creditLimitCents != null) {
-        const free = account.creditLimitCents - cardCommitted(account.id, transactions, invoices);
-        if (input.amountCents > free) {
-          throw new Error(`Ultrapassa o limite do cartão ${account.name} — livre: ${formatBRL(free)}.`);
-        }
-      } else if (!isCard) {
-        const bal = accountBalance(account, transactions, today);
-        if (bal - input.amountCents < 0) {
-          throw new Error(`Saldo insuficiente em ${account.name} — disponível: ${formatBRL(bal)}.`);
-        }
-      }
-    }
-
-    // escrita de verdade passa pela API própria (POST /api/v1/crud), que
-    // reusa a mesma insertEntry() do bot do Telegram.
-    await apiFetch('/crud', {
-      method: 'POST',
-      body: JSON.stringify({
-        resource: 'transaction',
-        walletId: wid,
-        kind: input.kind,
-        description: input.description?.trim() || '',
-        amountCents: input.amountCents,
-        accountId: input.accountId,
-        categoryId: input.categoryId ?? null,
-        dateISO: input.dateISO,
-        note: input.note ?? null,
-        installments: input.installments ?? null,
-        installmentStart: input.installmentStart ?? null,
-        shared: input.shared ?? null,
-        memberId: input.memberId ?? null,
-        status: input.status ?? 'cleared',
-        refMonth: input.refMonth ?? null,
-        refYear: input.refYear ?? null,
-        budgetGroup: input.budgetGroup ?? null,
-      }),
-    });
-    await reload();
-  };
-
   const updateTransaction: FinanceApi['updateTransaction'] = async (id, patch) => {
     const wid = requireWallet();
     await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'transaction', walletId: wid, id, ...patch }) });
@@ -638,26 +581,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const setTransactionStatus: FinanceApi['setTransactionStatus'] = async (id, status) => {
     const wid = requireWallet();
     await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'transaction', walletId: wid, id, status }) });
-    await reload();
-  };
-
-  const createTransfer: FinanceApi['createTransfer'] = async (fromAccountId, toAccountId, amountCents, dateISO, memberId, description) => {
-    const wid = requireWallet();
-    if (fromAccountId === toAccountId) throw new Error('Escolha duas contas diferentes.');
-    const from = accounts.find((a) => a.id === fromAccountId);
-    const to = accounts.find((a) => a.id === toAccountId);
-    if (from?.kind === 'card' || to?.kind === 'card') throw new Error('Pra cartão, use "Pagar fatura".');
-    if (from) {
-      const bal = accountBalance(from, transactions, today);
-      if (bal - amountCents < 0) throw new Error(`Saldo insuficiente em ${from.name} — disponível: ${formatBRL(bal)}.`);
-    }
-    await apiFetch('/actions', {
-      method: 'POST',
-      body: JSON.stringify({
-        resource: 'transfer', walletId: wid, action: 'create',
-        fromAccountId, toAccountId, amountCents, dateISO, memberId: memberId ?? null, description: description ?? null,
-      }),
-    });
     await reload();
   };
 
@@ -865,12 +788,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const isPeriodLocked = useCallback(
     (month: number, year: number) => core.isPeriodLocked(periodLocks, month, year), [periodLocks],
   );
-  const wouldOverdraw = useCallback(
-    (accountId: UUID, amountCents: number) => core.wouldOverdraw(data, accountId, amountCents), [data],
-  );
-  const wouldExceedLimit = useCallback(
-    (cardId: UUID, amountCents: number) => core.wouldExceedLimit(data, cardId, amountCents), [data],
-  );
   const monthSummary = useCallback(
     (month: number, year: number): MonthSummary => core.monthSummary(data, month, year), [data],
   );
@@ -878,8 +795,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const everydaySpend = useCallback(() => core.everydaySpend(data), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
   const investmentMonthlyYieldCents = useCallback(() => core.investmentMonthlyYieldCents(data), [data]);
-  const memberBalances = useCallback((): MemberBalance[] => core.memberBalances(data), [data]);
-  const settlements = useCallback((): Settlement[] => core.settlements(data), [data]);
   const budgetSummary = useCallback(
     (month: number, year: number): BudgetSummary => core.computeBudget(data, month, year), [data],
   );
@@ -896,12 +811,12 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents,
     invoiceView, monthTransactionsByDate, monthTransactionsByRef, monthSummary, recurrenceOccurrences,
     projection, everydaySpend,
-    spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked, wouldOverdraw, wouldExceedLimit,
-    totalInvestedCents, investmentMonthlyYieldCents, memberBalances, settlements, budgetSummary,
+    spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
+    totalInvestedCents, investmentMonthlyYieldCents, budgetSummary,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
     addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget,
-    addTransaction, updateTransaction, deleteTransaction, setTransactionStatus, createTransfer,
+    updateTransaction, deleteTransaction, setTransactionStatus,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,
     addRecurrence, updateRecurrence, deleteRecurrence,
     markRecurrenceOccurrence, setRecurrenceOccurrenceAmount, unmarkRecurrenceOccurrence,
