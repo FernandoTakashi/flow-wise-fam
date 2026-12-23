@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
+import { useAutoBankImport } from '@/hooks/use-auto-bank-import';
 import { Sidebar, NAV_ITEMS } from './Sidebar';
 import { WalletSelector } from './WalletSelector';
 import MonthSelector from './MonthSelector';
@@ -120,6 +121,7 @@ function MobileNav() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
+  useAutoBankImport();
   const { pathname } = useLocation();
   const { subtitle, extra } = usePageHeader();
   const showMonthSelector = MONTH_SCOPED_ROUTES.includes(pathname);
