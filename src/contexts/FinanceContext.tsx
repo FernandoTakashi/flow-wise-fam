@@ -229,6 +229,8 @@ interface FinanceApi {
   everydaySpend(): core.EverydaySpend;
   spendByMember(month: number, year: number): MemberSpend[];
   jointSpendCents(month: number, year: number): number;
+  /** gasto do mês sem ninguém definido em "quem gastou" */
+  unassignedSpendCents(month: number, year: number): number;
   isPeriodLocked(month: number, year: number): boolean;
   wouldOverdraw(accountId: UUID, amountCents: number): boolean;
   wouldExceedLimit(cardId: UUID, amountCents: number): boolean;
@@ -854,6 +856,9 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const spendByMember = useCallback(
     (month: number, year: number): MemberSpend[] => core.spendByMember(data, month, year), [data],
   );
+  const unassignedSpendCents = useCallback(
+    (month: number, year: number) => core.unassignedSpendCents(data, month, year), [data],
+  );
   const jointSpendCents = useCallback(
     (month: number, year: number) => core.jointSpendCents(data, month, year), [data],
   );
@@ -891,7 +896,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents,
     invoiceView, monthTransactionsByDate, monthTransactionsByRef, monthSummary, recurrenceOccurrences,
     projection, everydaySpend,
-    spendByMember, jointSpendCents, isPeriodLocked, wouldOverdraw, wouldExceedLimit,
+    spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked, wouldOverdraw, wouldExceedLimit,
     totalInvestedCents, investmentMonthlyYieldCents, memberBalances, settlements, budgetSummary,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,

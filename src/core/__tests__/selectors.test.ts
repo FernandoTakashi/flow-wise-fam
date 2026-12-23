@@ -3,7 +3,7 @@ import type { Account, CardInvoice, Recurrence, Transaction, WalletMember } from
 import type { FinanceData } from '@/core';
 import {
   accountBalance, cardCommitted, cardAvailableCents, computeInvoiceView, recurrenceOccurrences,
-  monthSummary, spendByMember, jointSpendCents, settlements, memberBalances,
+  monthSummary, spendByMember, jointSpendCents, unassignedSpendCents, whoOf, whoPatch, settlements, memberBalances,
   wouldOverdraw, wouldExceedLimit, isPeriodLocked, monthTxForList,
 } from '@/core';
 
@@ -204,6 +204,17 @@ describe('spend por membro', () => {
     const p = tx({ accountId: 'card', status: 'pending', memberId: 'u2', amountCents: 7000, date: '2026-05-28' });
     const r = spendByMember({ ...d, accounts: [card], transactions: [...d.transactions, p] }, 5, 2026);
     expect(r[1]).toEqual({ memberId: 'u2', totalCents: 17000 });
+  });
+
+  it('sem definição: conta à parte, e não entra em ninguém', () => {
+    const p = tx({ kind: 'expense', memberId: null, amountCents: 4200 });
+    const d2 = { ...d, transactions: [...d.transactions, p] };
+    expect(unassignedSpendCents(d2, 5, 2026)).toBe(4200);
+    expect(spendByMember(d2, 5, 2026)).toEqual(spendByMember(d, 5, 2026));
+  });
+
+  it('whoOf e whoPatch são o inverso um do outro', () => {
+    for (const who of ['u1', 'joint', 'none']) expect(whoOf(whoPatch(who))).toBe(who);
   });
 
   it('jointSpendCents soma só os shared do mês', () => {

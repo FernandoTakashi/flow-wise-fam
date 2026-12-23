@@ -95,6 +95,16 @@ describe('importAccount', () => {
     expect([cat('0'), cat('1'), cat('2')]).toEqual(['Alimentação', 'Lazer', 'Lazer']);
   });
 
+  it('quem gastou nasce em aberto, e a escolha do usuário sobrevive à próxima importação', async () => {
+    remote.list = [p('1', {})];
+    await run(master);
+    expect(txs()[0]).toMatchObject({ member_id: null, created_by: 'u' });
+    Object.assign(txs()[0], { member_id: 'outra-pessoa' });
+    remote.list = [p('1', { amount: 12 })];
+    expect(await run(master)).toMatchObject({ updated: 1 });
+    expect(txs()[0]).toMatchObject({ member_id: 'outra-pessoa', amount_cents: 1200 });
+  });
+
   it('PIX próprio importado como gasto vira transferência; ligado a fixo fica como está', async () => {
     const pix = { categoryId: '04000000', description: 'Pix enviado Eu' };
     remote.list = [p('1', { amount: -100, ...pix }), p('2', { amount: -50, ...pix })];

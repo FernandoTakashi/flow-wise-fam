@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useFinance } from '@/contexts/FinanceContext';
-import { monthTxForList } from '@/core';
+import { monthTxForList, whoOf, whoPatch, WHO_NONE } from '@/core';
+import { WhoPicker } from '@/components/WhoPicker';
+import { useWhoOptions } from '@/hooks/use-who-options';
 import { PageHeader, EmptyState } from '@/components/PageHeader';
 import { OnboardingTip } from '@/components/OnboardingTip';
 import { MoneyInput } from '@/components/MoneyInput';
@@ -16,7 +18,7 @@ import { formatBRL, splitInstallments } from '@/lib/money';
 import { formatDayMonth, isoParts, MONTHS_PT, resolveInvoiceRef } from '@/lib/dates';
 import { cn, SHEET_DIALOG_CLASS } from '@/lib/utils';
 import type { Transaction } from '@/types';
-import { Plus, Pencil, Trash2, ArrowLeftRight, ArrowRightLeft, Users, AlertTriangle, Lock, Search, Landmark } from 'lucide-react';
+import { Plus, Pencil, Trash2, ArrowLeftRight, ArrowRightLeft, AlertTriangle, Lock, Search, Landmark } from 'lucide-react';
 
 type Kind = 'income' | 'expense';
 
@@ -29,11 +31,11 @@ interface FormState {
   refYear: number;
   refAuto: boolean;
   categoryId: string;
-  memberId: string;
+  /** quem gastou: id do membro, WHO_JOINT ou WHO_NONE (padrão — o banco não diz) */
+  who: string;
   description: string;
   installments: string;
   installmentStart: string;
-  splitOn: boolean;
   /** Orçamento 50/30/20: '' = usa o padrão da categoria. */
   budgetGroup: '' | 'necessidade' | 'desejo';
 }
@@ -43,7 +45,7 @@ const emptyForm = (dateISO: string): FormState => {
   return {
     kind: 'expense', accountId: '', amountCents: 0, dateISO,
     refMonth: m + 1, refYear: y, refAuto: true,
-    categoryId: '', memberId: '', description: '', installments: '1', installmentStart: '1', splitOn: false,
+    categoryId: '', who: WHO_NONE, description: '', installments: '1', installmentStart: '1',
     budgetGroup: '',
   };
 };
@@ -60,6 +62,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
   const { month, year } = selectedMonth;
   const locked = isPeriodLocked(month, year);
   const isIncome = kind === 'income';
+  const whoOptions = useWhoOptions(!isIncome);
   const mes = MONTHS_PT[month];
 
   const [showForm, setShowForm] = useState(false);
@@ -109,7 +112,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
     return kindTx.filter((t) => {
       if (filterAccountId && t.accountId !== filterAccountId) return false;
       if (filterCategoryId && t.categoryId !== filterCategoryId) return false;
-      if (filterMemberId && t.memberId !== filterMemberId) return false;
+      if (filterMemberId && whoOf(t) !== filterMemberId) return false;
       if (!q) return true;
       return (t.description ?? '').toLowerCase().includes(q)
         || accountName(t.accountId).toLowerCase().includes(q)
@@ -137,14 +140,14 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
     if (!locked) {
       setForm({
         ...emptyForm(today), kind,
-        accountId: spendingAccounts[0]?.id ?? accounts[0]?.id ?? '', memberId: userId ?? '',
+        accountId: spendingAccounts[0]?.id ?? accounts[0]?.id ?? '',
       });
       setEditing(null);
       setShowForm(true);
     }
     searchParams.delete('new');
     setSearchParams(searchParams, { replace: true });
-  }, [searchParams, setSearchParams, locked, today, kind, spendingAccounts, accounts, userId]);
+  }, [searchParams, setSearchParams, locked, today, kind, spendingAccounts, accounts]);
 
   if (loading) return <div className="h-64 animate-pulse rounded-[16px] bg-muted" />;
 
@@ -160,7 +163,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
 
   const resetForm = () => { setForm({ ...emptyForm(today), kind }); setEditing(null); setShowForm(false); };
   const openNew = () => {
-    setForm({ ...emptyForm(today), kind, accountId: spendingAccounts[0]?.id ?? accounts[0]?.id ?? '', memberId: userId ?? '' });
+    setForm({ ...emptyForm(today), kind, accountId: spendingAccounts[0]?.id ?? accounts[0]?.id ?? '' });
     setEditing(null); setShowForm(true);
   };
   const openEdit = (t: Transaction) => {
@@ -168,8 +171,8 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
     setForm({
       kind: t.kind === 'income' ? 'income' : 'expense', accountId: t.accountId, amountCents: t.amountCents,
       dateISO: t.date, refMonth: t.refMonth, refYear: t.refYear, refAuto: false,
-      categoryId: t.categoryId ?? '', memberId: t.memberId ?? '', description: t.description,
-      installments: '1', installmentStart: '1', splitOn: t.shared,
+      categoryId: t.categoryId ?? '', who: whoOf(t), description: t.description,
+      installments: '1', installmentStart: '1',
       budgetGroup: t.budgetGroup ?? '',
     });
     setShowForm(true);
@@ -183,23 +186,28 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.accountId || form.amountCents <= 0) { toast({ title: 'Preencha conta e valor', variant: 'destructive' }); return; }
-    const shared = form.kind === 'expense' && form.splitOn && members.length > 1;
     setBusy(true);
     try {
-      if (editing) {
+      if (editing?.source === 'import') {
+        // valor, data, conta e descrição são do banco: manda só a classificação
+        await updateTransaction(editing.id, {
+          categoryId: form.categoryId || null, ...whoPatch(form.who), budgetGroup: form.budgetGroup || null,
+        });
+        toast({ title: 'Lançamento atualizado' });
+      } else if (editing) {
         await updateTransaction(editing.id, {
           accountId: form.accountId, amountCents: form.amountCents, dateISO: form.dateISO,
           refMonth: form.refMonth, refYear: form.refYear,
-          categoryId: form.categoryId || null, memberId: form.memberId || null,
-          description: form.description, shared, budgetGroup: form.budgetGroup || null,
+          categoryId: form.categoryId || null, ...whoPatch(form.who),
+          description: form.description, budgetGroup: form.budgetGroup || null,
         });
         toast({ title: 'Lançamento atualizado' });
       } else {
         await addTransaction({
           kind: form.kind, accountId: form.accountId, amountCents: form.amountCents, dateISO: form.dateISO,
           refMonth: form.refAuto ? undefined : form.refMonth, refYear: form.refAuto ? undefined : form.refYear,
-          categoryId: form.categoryId || null, memberId: form.memberId || null, description: form.description,
-          installments: nInst, installmentStart: parseInt(form.installmentStart, 10) || 1, shared,
+          categoryId: form.categoryId || null, ...whoPatch(form.who), description: form.description,
+          installments: nInst, installmentStart: parseInt(form.installmentStart, 10) || 1,
           budgetGroup: form.budgetGroup || null,
         });
         toast({ title: 'Lançamento registrado' });
@@ -256,7 +264,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
         <OnboardingTip pageKey={isIncome ? 'receitas' : 'lancamentos'} title={isIncome ? 'Todo recebimento entra aqui' : 'Todo gasto entra aqui'}>
           {isIncome
             ? 'Lance salário, extras ou qualquer entrada avulsa. Recebimento fixo todo mês? Cadastre em Fixos em vez de lançar na mão.'
-            : 'Escolha a conta ou o cartão na hora de lançar — o gasto de cartão entra na fatura certa sozinho. Marque "gasto em conjunto" quando for uma despesa dos dois.'}
+            : 'Os gastos chegam do banco sozinhos, já com categoria. Se quiser, toque em “Quem?” pra dizer quem gastou ou em Editar pra trocar a categoria — nada disso é obrigatório.'}
         </OnboardingTip>
       )}
 
@@ -312,10 +320,10 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
           </SelectContent>
         </Select>
         <Select value={filterMemberId || 'all'} onValueChange={(v) => setFilterMemberId(v === 'all' ? '' : v)}>
-          <SelectTrigger className="h-9 text-[12.5px]"><SelectValue placeholder="Responsável" /></SelectTrigger>
+          <SelectTrigger className="h-9 text-[12.5px]"><SelectValue placeholder="Quem gastou" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Todos os responsáveis</SelectItem>
-            {members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.profile?.name ?? '—'}</SelectItem>)}
+            <SelectItem value="all">Todos (quem gastou)</SelectItem>
+            {whoOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
         {hasActiveFilter && (
@@ -350,7 +358,6 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                     {t.installmentOf && t.installmentOf > 1 && (
                       <span className="shrink-0 rounded-full border border-[#E2D7CF] px-1.5 py-px text-[10.5px] font-bold text-[#7E6E66]">{t.installmentNo}/{t.installmentOf}</span>
                     )}
-                    {t.shared && <Users className="h-[15px] w-[15px] shrink-0 text-accent" />}
                     {t.budgetGroup && (
                       <span className="shrink-0 rounded-full border border-[#E2D7CF] px-1.5 py-px text-[10px] font-bold uppercase text-[#7E6E66]" title="Orçamento 50/30/20: grupo sobrescrito só pra este lançamento">
                         {t.budgetGroup}
@@ -368,8 +375,8 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                     {accountName(t.accountId)}{t.kind === 'transfer' && transferPeer(t) && ` → ${accountName(transferPeer(t)?.accountId)}`}
                   </span>
                   <span className="truncate text-[12.5px] text-[#5C4C45]">{t.categoryId ? categoryName(t.categoryId) : '—'}</span>
-                  <span className="truncate text-[12.5px] text-[#5C4C45]">
-                    {t.shared ? 'Em conjunto' : t.memberId ? memberName(t.memberId).split(' ')[0] : '—'}
+                  <span className="min-w-0 text-[12.5px] text-[#5C4C45]">
+                    {t.kind === 'expense' ? <WhoPicker t={t} disabled={locked} /> : t.memberId ? memberName(t.memberId).split(' ')[0] : '—'}
                   </span>
                   <span className={cn('text-right text-[14px] font-bold tabular-nums', valClass)}>{sign}{formatBRL(t.amountCents)}</span>
                   <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
@@ -378,7 +385,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                     )}
-                    {!locked && (
+                    {!locked && t.source !== 'import' && (
                       <ConfirmDialog
                         title={t.kind !== 'transfer' ? 'Excluir lançamento?' : isInvoicePayment(t) ? 'Estornar pagamento de fatura?' : 'Desfazer transferência?'}
                         description={t.kind !== 'transfer' ? 'Essa ação não pode ser desfeita.' : isInvoicePayment(t) ? 'A fatura volta a ficar em aberto.' : 'O valor volta pra conta de origem.'}
@@ -417,27 +424,25 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                     <span>{formatDayMonth(t.date)}</span><span>·</span>
                     <span>{accountName(t.accountId)}{t.kind === 'transfer' && transferPeer(t) && ` → ${accountName(transferPeer(t)?.accountId)}`}</span>
                     {t.categoryId && <><span>·</span><span>{categoryName(t.categoryId)}</span></>}
-                    {t.shared
-                      ? <><span>·</span><span>em conjunto</span></>
-                      : t.memberId && <><span>·</span><span>{memberName(t.memberId).split(' ')[0]}</span></>}
+                    {t.kind !== 'expense' && t.memberId && <><span>·</span><span>{memberName(t.memberId).split(' ')[0]}</span></>}
                     {t.installmentOf && t.installmentOf > 1 && <span>· {t.installmentNo}/{t.installmentOf}</span>}
                     {t.budgetGroup && <span>· {t.budgetGroup}</span>}
-                    {t.shared && <Users className="h-3.5 w-3.5 text-accent" />}
                   </div>
-                  {!locked && (
-                    <div className="mt-2 flex gap-2">
+                  {!locked && (t.kind !== 'transfer' || t.source !== 'import') && (
+                    <div className="mt-2 flex items-center gap-2">
+                      {t.kind === 'expense' && <WhoPicker t={t} />}
                       {t.kind !== 'transfer' && (
-                        <Button variant="outline" size="sm" className="h-8 flex-1" onClick={() => openEdit(t)}>
+                        <Button variant="ghost" size="sm" className="ml-auto h-8 text-[#5C4C45]" onClick={() => openEdit(t)}>
                           <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
                         </Button>
                       )}
-                      <ConfirmDialog
+                      {t.source !== 'import' && <ConfirmDialog
                         title={t.kind !== 'transfer' ? 'Excluir lançamento?' : isInvoicePayment(t) ? 'Estornar pagamento de fatura?' : 'Desfazer transferência?'}
                         description={t.kind !== 'transfer' ? 'Essa ação não pode ser desfeita.' : isInvoicePayment(t) ? 'A fatura volta a ficar em aberto.' : 'O valor volta pra conta de origem.'}
                         confirmLabel={t.kind === 'transfer' ? 'Estornar' : 'Excluir'}
                         onConfirm={() => deleteTransaction(t.id)}
                         trigger={<Button variant="ghost" size="sm" className="h-8 text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
-                      />
+                      />}
                     </div>
                   )}
                 </div>
@@ -455,6 +460,17 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
             <DialogTitle>{editing ? 'Editar' : 'Nova'} {isIncome ? 'entrada' : 'saída'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-4">
+            {editing?.source === 'import' && (
+              <div className="rounded-[12px] bg-[#F3EBE5] p-3 text-[13px] text-[#5C4C45]">
+                <div className="flex justify-between gap-3 font-semibold text-foreground">
+                  <span className="min-w-0 break-words">{editing.description}</span>
+                  <span className="shrink-0 tabular-nums">{formatBRL(editing.amountCents)}</span>
+                </div>
+                <div className="mt-0.5">{formatDayMonth(editing.date)} · {accountName(editing.accountId)}</div>
+                <div className="mt-1 text-[12px]">Valor, data e conta vêm do banco. O que está abaixo é opcional.</div>
+              </div>
+            )}
+            {editing?.source !== 'import' && (<>
             <div className="space-y-1.5">
               <Label>Descrição</Label>
               <Input autoFocus value={form.description}
@@ -514,6 +530,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                 </div>
               </div>
             )}
+            </>)}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -524,10 +541,10 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Responsável</Label>
-                <Select value={form.memberId} onValueChange={(v) => setForm((f) => ({ ...f, memberId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Quem" /></SelectTrigger>
-                  <SelectContent>{members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.profile?.name ?? '—'}</SelectItem>)}</SelectContent>
+                <Label>{isIncome ? 'De quem' : 'Quem gastou'}</Label>
+                <Select value={form.who} onValueChange={(v) => setForm((f) => ({ ...f, who: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{whoOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </div>
@@ -585,19 +602,6 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
                   ? 'Saldo insuficiente nesta conta — ajuste o valor ou escolha outra conta.'
                   : 'Ultrapassa o limite do cartão — ajuste o valor ou escolha outra forma de pagamento.'}
               </p>
-            )}
-
-            {form.kind === 'expense' && members.length > 1 && (
-              <label className="flex items-start gap-3 rounded-[14px] border p-3">
-                <input type="checkbox" className="mt-1" checked={form.splitOn}
-                  onChange={(e) => setForm((f) => ({ ...f, splitOn: e.target.checked }))} />
-                <span className="text-sm">
-                  <span className="flex items-center gap-1.5 font-medium"><Users className="h-4 w-4" /> Gasto em conjunto</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    Foi um gasto dos dois juntos. No resumo aparece em “em conjunto”, sem entrar no total individual de ninguém. Não divide contas.
-                  </span>
-                </span>
-              </label>
             )}
 
             <DialogFooter>

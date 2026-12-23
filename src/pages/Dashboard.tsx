@@ -19,7 +19,7 @@ import type { OccurrenceView } from '@/contexts/FinanceContext';
 export default function Dashboard() {
   const {
     loading, selectedMonth, today, monthSummary, cards, invoiceView, recurrenceOccurrences,
-    spendingAccounts, members, memberName, userId, isPeriodLocked, spendByMember, jointSpendCents,
+    spendingAccounts, members, memberName, userId, isPeriodLocked, spendByMember, jointSpendCents, unassignedSpendCents,
     payCardInvoice, markRecurrenceOccurrence, memberBalances,
     accountBalanceCents, cardAvailableCents,
   } = useFinance();
@@ -56,9 +56,11 @@ export default function Dashboard() {
       .map((r) => ({ key: r.memberId, label: memberName(r.memberId), totalCents: r.totalCents }));
     const joint = jointSpendCents(month, year);
     const all = joint > 0 ? [...indiv, { key: '__joint__', label: 'Em conjunto', totalCents: joint }] : indiv;
-    return all.sort((a, b) => b.totalCents - a.totalCents);
-  }, [spendByMember, jointSpendCents, memberName, month, year]);
-  const rankTop = ranking[0]?.totalCents ?? 0;
+    all.sort((a, b) => b.totalCents - a.totalCents);
+    const none = unassignedSpendCents(month, year);
+    return none > 0 ? [...all, { key: '__none__', label: 'Sem definição', totalCents: none }] : all;
+  }, [spendByMember, jointSpendCents, unassignedSpendCents, memberName, month, year]);
+  const rankTop = Math.max(0, ...ranking.map((r) => r.totalCents));
 
   const aPagarTotal = pendingExpenses.reduce((s, o) => s + o.amountCents, 0)
     + openInvoices.reduce((s, x) => s + x.view.postedCents, 0);
@@ -301,12 +303,17 @@ export default function Dashboard() {
                       </div>
                       <div className="h-[7px] overflow-hidden rounded-full bg-[#F1E8E1]">
                         <div
-                          className={cn('h-full rounded-full', i === 0 ? 'bg-[#221A17]' : 'bg-[#C6B4AA]')}
+                          className={cn('h-full rounded-full', r.key === '__none__' ? 'bg-[#E2D7CF]' : i === 0 ? 'bg-[#221A17]' : 'bg-[#C6B4AA]')}
                           style={{ width: `${rankTop > 0 ? Math.max(4, (r.totalCents / rankTop) * 100) : 0}%` }}
                         />
                       </div>
                     </div>
                   ))}
+                  {ranking.some((r) => r.key === '__none__') && (
+                    <p className="text-[12px] text-muted-foreground">
+                      O banco não diz quem gastou. Se quiser separar, toque em “Quem?” no lançamento.
+                    </p>
+                  )}
                 </div>
               )}
 

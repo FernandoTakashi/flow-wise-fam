@@ -362,7 +362,7 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
   // veio do banco: valor, data, conta e situação são do banco — só a classificação é editável
   if (current.source === 'import' && (patch.amountCents !== undefined || patch.dateISO !== undefined
     || patch.accountId !== undefined || patch.status !== undefined || patch.refMonth !== undefined)) {
-    throw new Error('Esse lançamento veio do banco: dá pra mudar categoria, responsável, descrição e nota, mas não valor, data ou conta.');
+    throw new Error('Esse lançamento veio do banco: dá pra mudar categoria e quem gastou, mas não valor, data ou conta.');
   }
 
   const row: Record<string, unknown> = {};

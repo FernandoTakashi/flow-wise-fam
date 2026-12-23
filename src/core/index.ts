@@ -14,7 +14,10 @@ export { projectedCardFixos, computeInvoiceView } from './invoices';
 export { recurrenceOccurrences } from './recurrences';
 export { monthSummary } from './summary';
 export { everydaySpend, projection } from './projection';
-export { spendByMember, jointSpendCents, memberBalances, settlements } from './members';
+export {
+  spendByMember, jointSpendCents, unassignedSpendCents, memberBalances, settlements,
+  whoOf, whoPatch, WHO_JOINT, WHO_NONE,
+} from './members';
 export { totalInvestedCents, investmentMonthlyYieldCents } from './investments';
 export { isPeriodLocked, wouldOverdraw, wouldExceedLimit } from './guards';
 export { monthTxByDate, monthTxByRef, monthTxForList, listMonthOf } from './transactions';

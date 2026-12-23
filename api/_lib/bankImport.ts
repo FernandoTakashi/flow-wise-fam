@@ -221,7 +221,8 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget): Promis
       } else {
         toInsert.push({
           category_id: null, ...fields, wallet_id: t.walletId, account_id: t.account.id, external_source: SOURCE, source: 'import',
-          member_id: t.ownerId, created_by: t.ownerId,
+          // quem conectou o banco não é necessariamente quem gastou: fica em aberto
+          member_id: null, created_by: t.ownerId,
         });
       }
     } catch (e) {

@@ -12,7 +12,8 @@ import {
   BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, ComposedChart, Line, AreaChart, Area,
 } from 'recharts';
-import { cumulativeSpend, spendFilter } from '@/core';
+import { cumulativeSpend, spendFilter, whoOf, WHO_JOINT } from '@/core';
+import { useWhoOptions } from '@/hooks/use-who-options';
 import { formatBRL } from '@/lib/money';
 import { formatFullDate, isInMonth, isoParts, MONTHS_PT_SHORT } from '@/lib/dates';
 import type { Transaction } from '@/types';
@@ -24,7 +25,9 @@ const firstOfMonth = () => { const d = new Date(); return `${d.getFullYear()}-${
 type Lens = 'competencia' | 'caixa';
 
 export default function Reports() {
-  const { loading, today, transactions, activeCategories, members, categoryName, memberName, accountName, accounts } = useFinance();
+  const { loading, today, transactions, activeCategories, categoryName, memberName, accountName, accounts } = useFinance();
+
+  const whoOptions = useWhoOptions();
 
   const [lens, setLens] = useState<Lens>('competencia');
   const [start, setStart] = useState(firstOfMonth());
@@ -56,7 +59,7 @@ export default function Reports() {
     if (!isSpend(t)) return false;
     if (!inRange(t)) return false;
     if (category && t.categoryId !== category) return false;
-    if (memberId && t.memberId !== memberId) return false;
+    if (memberId && whoOf(t) !== memberId) return false;
     if (accountId && t.accountId !== accountId) return false;
     if (search && !(t.description || '').toLowerCase().includes(search.toLowerCase())) return false;
     return true;
@@ -114,11 +117,11 @@ export default function Reports() {
 
   const exportCsv = () => {
     const rows = [
-      ['Data', 'Competencia', 'Descricao', 'Categoria', 'Conta', 'Responsavel', 'Valor'],
+      ['Data', 'Competencia', 'Descricao', 'Categoria', 'Conta', 'Quem gastou', 'Valor'],
       ...expenses.map((t) => [
         t.date, `${String(t.refMonth).padStart(2, '0')}/${t.refYear}`,
         (t.description || '').replace(/;/g, ','), categoryName(t.categoryId),
-        accountName(t.accountId), t.memberId ? memberName(t.memberId) : '', (t.amountCents / 100).toFixed(2),
+        accountName(t.accountId), whoOf(t) === WHO_JOINT ? 'Em conjunto' : t.memberId ? memberName(t.memberId) : '', (t.amountCents / 100).toFixed(2),
       ]),
     ];
     const csv = rows.map((r) => r.join(';')).join('\n');
@@ -176,12 +179,12 @@ export default function Reports() {
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1"><Label className="text-xs">Responsável</Label>
+          <div className="space-y-1"><Label className="text-xs">Quem gastou</Label>
             <Select value={memberId || 'all'} onValueChange={(v) => setMemberId(v === 'all' ? '' : v)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
-                {members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.profile?.name ?? '—'}</SelectItem>)}
+                {whoOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
