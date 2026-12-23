@@ -1,23 +1,27 @@
 // Open Finance — conciliação depois da importação:
-//  1) fixos: liga sozinho o lançamento do banco à ocorrência do mês quando a
-//     descrição bate com a regra aprendida (recurrences.match_text, gravada
-//     na primeira baixa manual daquele fixo);
+//  1) fixos: liga sozinho o lançamento do banco à ocorrência do mês, pelo valor,
+//     pelo nome ou pela regra aprendida (recurrences.match_text);
 //  2) faturas: o pagamento importado no cartão marca a fatura como paga.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { recurrenceDueISO } from './shared.js';
 import { normalizeDesc } from './text.js';
+import { matchRecurrences } from './recurrenceMatch.js';
 
 export { normalizeDesc };
 
-/** Regra a partir da descrição do banco: as primeiras palavras (até ~24 letras) — estável mês a mês. */
+// começo de descrição que não diz de quem é ("Pagamento de boleto…", "Pix enviado…")
+const LEADING_GENERIC = new Set(('PIX TRANSFERENCIA ENVIADO ENVIADA RECEBIDO RECEBIDA PELO PELA PAGAMENTO EFETUADO PARCELA PAGA '
+  + 'DE DO DA QR CODE BOLETO COMPRA DEBITO CREDITO AUTOMATICO CONTA CONTAS').split(' '));
+
+/** Regra a partir da descrição do banco: de quem é, sem o começo genérico (até ~24 letras) — estável mês a mês. */
 export function matchTextFrom(desc: string): string | null {
-  const words = normalizeDesc(desc).split(' ').filter((w) => w.length > 1);
-  const out: string[] = [];
+  const words = normalizeDesc(desc).split(' ');
+  while (words.length && LEADING_GENERIC.has(words[0])) words.shift();
+  let rule = '';
   for (const w of words) {
-    if (out.join(' ').length >= 24) break;
-    out.push(w);
+    if (rule.length >= 24) break;
+    rule = rule ? `${rule} ${w}` : w;
   }
-  const rule = out.join(' ');
   return rule.length >= 4 ? rule : null;
 }
 
@@ -28,74 +32,99 @@ const addDaysISO = (iso: string, days: number): string => {
 };
 
 interface RecRow {
-  id: string; kind: string; account_id: string | null; category_id: string | null; day: number;
+  id: string; kind: string; description: string; account_id: string | null; category_id: string | null; day: number;
   start_date: string; end_date: string | null; amount_cents: number; shared: boolean; match_text: string | null;
+  installments_total: number | null; installments_done: number | null;
 }
-interface TxRow { id: string; account_id: string; kind: string; date: string; description: string; category_user_at: string | null }
+interface TxRow {
+  id: string; account_id: string; kind: string; date: string; description: string; amount_cents: number;
+  installment_of: number | null; category_user_at: string | null;
+}
+
+/** Ocorrências do fixo (mês/ano e vencimento) entre dois meses, respeitando vigência e nº de parcelas. */
+export function occurrencesBetween(
+  r: Pick<RecRow, 'day' | 'start_date' | 'end_date' | 'installments_total' | 'installments_done'>, fromISO: string, toISO: string,
+): { month: number; year: number; dueISO: string }[] {
+  const [sy, sm] = fromISO.split('-').map(Number);
+  const [ty, tm] = toISO.split('-').map(Number);
+  const [ry, rm] = r.start_date.split('-').map(Number);
+  const out: { month: number; year: number; dueISO: string }[] = [];
+  for (let y = sy, m = sm; y < ty || (y === ty && m <= tm); m === 12 ? (y += 1, m = 1) : (m += 1)) {
+    const dueISO = recurrenceDueISO(y, m - 1, r.day);
+    const key = `${y}-${String(m).padStart(2, '0')}`;
+    if (key < r.start_date.slice(0, 7) || (r.end_date && key > r.end_date.slice(0, 7))) continue;
+    if (r.installments_total) {
+      const no = (r.installments_done ?? 0) + (y - ry) * 12 + (m - rm) + 1;
+      if (no < 1 || no > r.installments_total) continue;
+    }
+    out.push({ month: m, year: y, dueISO });
+  }
+  return out;
+}
 
 /**
- * Liga lançamentos importados a fixos com regra aprendida, nos meses desde o
- * corte até o mês corrente. Só liga quando a descrição contém a regra e a data
- * está perto do vencimento — sem regra, quem decide é o usuário (baixa manual).
+ * Liga lançamentos importados aos fixos, nos meses desde o corte até o mês
+ * corrente (sinais em recurrenceMatch). Só entra fixo de conta ligada ao banco
+ * (ou sem conta); o pagamento pode ter saído de outra conta ligada. O que o
+ * usuário desligou na mão não é ligado de novo.
  */
 export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, todayISO: string): Promise<number> {
   const [recs, cut] = await Promise.all([
-    db.from('recurrences').select('id, kind, account_id, category_id, day, start_date, end_date, amount_cents, shared, match_text')
-      .eq('wallet_id', walletId).eq('active', true).not('match_text', 'is', null),
+    db.from('recurrences').select('id, kind, description, account_id, category_id, day, start_date, end_date, amount_cents, shared, match_text, installments_total, installments_done')
+      .eq('wallet_id', walletId).eq('active', true),
     db.from('bank_accounts').select('account_id, import_from')
       .eq('wallet_id', walletId).not('account_id', 'is', null).not('import_from', 'is', null),
   ]);
   if (recs.error) throw recs.error;
   if (cut.error) throw cut.error;
-  const cutoffByAccount = new Map((cut.data ?? []).map((c) => [c.account_id as string, c.import_from as string]));
-  if (cutoffByAccount.size === 0 || (recs.data ?? []).length === 0) return 0;
+  const linkedAccounts = new Set((cut.data ?? []).map((c) => c.account_id as string));
+  const rows = ((recs.data ?? []) as RecRow[]).filter((r) => !r.account_id || linkedAccounts.has(r.account_id));
+  if (linkedAccounts.size === 0 || rows.length === 0) return 0;
 
-  const earliest = [...cutoffByAccount.values()].sort()[0];
+  const earliest = (cut.data ?? []).map((c) => c.import_from as string).sort()[0];
   const [txs, linked] = await Promise.all([
-    db.from('transactions').select('id, account_id, kind, date, description, category_user_at')
-      .eq('wallet_id', walletId).eq('source', 'import').is('recurrence_id', null).gte('date', earliest),
+    db.from('transactions').select('id, account_id, kind, date, description, amount_cents, installment_of, category_user_at')
+      .eq('wallet_id', walletId).eq('source', 'import').is('recurrence_id', null).is('recurrence_unlinked_at', null)
+      .gte('date', earliest).lte('date', todayISO),
     db.from('transactions').select('recurrence_id, occ_month, occ_year')
       .eq('wallet_id', walletId).not('recurrence_id', 'is', null).gte('date', addDaysISO(earliest, -40)),
   ]);
   if (txs.error) throw txs.error;
   if (linked.error) throw linked.error;
   const done = new Set((linked.data ?? []).map((l) => `${l.recurrence_id}:${l.occ_year}-${l.occ_month}`));
-  const free = (txs.data ?? []) as TxRow[];
-  const used = new Set<string>();
 
-  let count = 0;
-  const [ty, tm] = todayISO.split('-').map(Number);
-  for (const r of (recs.data ?? []) as RecRow[]) {
-    const accounts = r.account_id ? [r.account_id] : [...cutoffByAccount.keys()];
-    for (const acc of accounts) {
-      const since = cutoffByAccount.get(acc);
-      if (!since) continue;
-      const [sy, sm] = since.split('-').map(Number);
-      for (let y = sy, m = sm; y < ty || (y === ty && m <= tm); m === 12 ? (y += 1, m = 1) : (m += 1)) {
-        if (done.has(`${r.id}:${y}-${m}`)) continue;
-        const dueISO = recurrenceDueISO(y, m - 1, r.day);
-        if (dueISO < r.start_date || (r.end_date && dueISO > r.end_date)) continue;
-        const from = addDaysISO(dueISO, -15);
-        const to = addDaysISO(dueISO, 15);
-        const pick = free
-          .filter((t) => !used.has(t.id) && t.account_id === acc && t.kind === r.kind && t.date >= from && t.date <= to
-            && t.date >= since && normalizeDesc(t.description).includes(r.match_text!))
-          .sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(dueISO)) - Math.abs(Date.parse(b.date) - Date.parse(dueISO)))[0];
-        if (!pick) continue;
-        const upd = await db.from('transactions').update({
-          recurrence_id: r.id, occ_month: m, occ_year: y,
-          shared: r.kind === 'expense' && r.shared,
-          // a categoria do fixo vale mais que a automática, nunca mais que a escolhida
-          ...(pick.category_user_at || !r.category_id ? {} : { category_id: r.category_id }),
-        }).eq('id', pick.id);
-        if (upd.error) throw upd.error;
-        used.add(pick.id);
-        done.add(`${r.id}:${y}-${m}`);
-        count += 1;
-      }
+  const occurrences = rows.flatMap((r) => occurrencesBetween(r, earliest, todayISO)
+    .filter((o) => !done.has(`${r.id}:${o.year}-${o.month}`))
+    .map((o) => ({
+      ...o, recurrenceId: r.id, kind: r.kind, description: r.description, amountCents: Number(r.amount_cents),
+      accountId: r.account_id, matchText: r.match_text, installments: !!r.installments_total,
+    })));
+  const free = (txs.data ?? []) as TxRow[];
+  const pairs = matchRecurrences(occurrences, free.map((t) => ({
+    id: t.id, accountId: t.account_id, kind: t.kind, date: t.date, description: t.description,
+    amountCents: Number(t.amount_cents), installmentOf: t.installment_of,
+  })));
+
+  const recById = new Map(rows.map((r) => [r.id, r]));
+  const txById = new Map(free.map((t) => [t.id, t]));
+  for (const p of pairs) {
+    const r = recById.get(p.occurrence.recurrenceId)!;
+    const upd = await db.from('transactions').update({
+      recurrence_id: r.id, occ_month: p.occurrence.month, occ_year: p.occurrence.year,
+      ...(r.kind === 'expense' && r.shared ? { shared: true } : {}),
+      // a categoria do fixo vale mais que a automática, nunca mais que a escolhida
+      ...(txById.get(p.tx.id)!.category_user_at || !r.category_id ? {} : { category_id: r.category_id }),
+    }).eq('id', p.tx.id);
+    if (upd.error) throw upd.error;
+    // valor idêntico: guarda de quem é, pra reconhecer também quando o valor mudar (reajuste)
+    const rule = p.exact && !r.match_text ? matchTextFrom(p.tx.description) : null;
+    if (rule) {
+      const learn = await db.from('recurrences').update({ match_text: rule }).eq('id', r.id);
+      if (learn.error) throw learn.error;
+      r.match_text = rule;
     }
   }
-  return count;
+  return pairs.length;
 }
 
 /**

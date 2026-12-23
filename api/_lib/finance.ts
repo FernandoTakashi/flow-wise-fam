@@ -250,7 +250,16 @@ export async function markOccurrence(
 export async function unmarkOccurrence(walletId: string, recurrenceId: string, month: number, year: number): Promise<void> {
   const db = admin();
   // lançamento que veio do banco não some ao desfazer a baixa — só perde o vínculo com o fixo
-  const unlink = await db.from('transactions').update({ recurrence_id: null, occ_month: null, occ_year: null })
+  // e não volta a ser ligado sozinho. A regra aprendida cai junto: foi ela (ou o valor) que errou.
+  const { data: wasLinked } = await db.from('transactions').select('id')
+    .eq('wallet_id', walletId).eq('recurrence_id', recurrenceId).eq('occ_month', month + 1).eq('occ_year', year)
+    .eq('source', 'import');
+  if (wasLinked?.length) {
+    const forget = await db.from('recurrences').update({ match_text: null }).eq('id', recurrenceId).eq('wallet_id', walletId);
+    if (forget.error) throw forget.error;
+  }
+  const unlink = await db.from('transactions')
+    .update({ recurrence_id: null, occ_month: null, occ_year: null, recurrence_unlinked_at: new Date().toISOString() })
     .eq('wallet_id', walletId).eq('recurrence_id', recurrenceId).eq('occ_month', month + 1).eq('occ_year', year)
     .eq('source', 'import');
   if (unlink.error) throw unlink.error;
@@ -296,7 +305,7 @@ async function linkOccurrenceToImported(
       + `perto do vencimento (${dueISO.split('-').reverse().join('/')}). O banco sincroniza 1x por dia.`);
   }
   const { error: upErr } = await db.from('transactions').update({
-    recurrence_id: rec.id, occ_month: month + 1, occ_year: year,
+    recurrence_id: rec.id, occ_month: month + 1, occ_year: year, recurrence_unlinked_at: null,
     shared: rec.kind === 'expense' && (shared ?? rec.shared) === true,
     // a categoria do fixo vale mais que a automática, nunca mais que a escolhida
     ...(pick.category_user_at || !rec.category_id ? {} : { category_id: rec.category_id }),
@@ -306,7 +315,7 @@ async function linkOccurrenceToImported(
   // aprende a regra na primeira ligação: os próximos meses a importação liga sozinha
   const rule = matchTextFrom(String(pick.description ?? ''));
   if (rule) {
-    await db.from('recurrences').update({ match_text: rule }).eq('id', rec.id).is('match_text', null);
+    await db.from('recurrences').update({ match_text: rule }).eq('id', rec.id);
   }
 }
 
