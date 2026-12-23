@@ -225,6 +225,8 @@ interface FinanceApi {
   monthTransactionsByRef(month: number, year: number): Transaction[];
   monthSummary(month: number, year: number): MonthSummary;
   recurrenceOccurrences(month: number, year: number): OccurrenceView[];
+  projection(horizon: number): core.ProjectionRow[];
+  everydaySpend(): core.EverydaySpend;
   spendByMember(month: number, year: number): MemberSpend[];
   jointSpendCents(month: number, year: number): number;
   isPeriodLocked(month: number, year: number): boolean;
@@ -867,6 +869,8 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const monthSummary = useCallback(
     (month: number, year: number): MonthSummary => core.monthSummary(data, month, year), [data],
   );
+  const projection = useCallback((horizon: number) => core.projection(data, horizon), [data]);
+  const everydaySpend = useCallback(() => core.everydaySpend(data), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
   const investmentMonthlyYieldCents = useCallback(() => core.investmentMonthlyYieldCents(data), [data]);
   const memberBalances = useCallback((): MemberBalance[] => core.memberBalances(data), [data]);
@@ -886,6 +890,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     categoryName, memberName, accountName,
     accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents,
     invoiceView, monthTransactionsByDate, monthTransactionsByRef, monthSummary, recurrenceOccurrences,
+    projection, everydaySpend,
     spendByMember, jointSpendCents, isPeriodLocked, wouldOverdraw, wouldExceedLimit,
     totalInvestedCents, investmentMonthlyYieldCents, memberBalances, settlements, budgetSummary,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,

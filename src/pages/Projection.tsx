@@ -2,10 +2,10 @@ import { useMemo } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { PageHeader } from '@/components/PageHeader';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList, ReferenceLine,
 } from 'recharts';
 import { formatBRL } from '@/lib/money';
-import { MONTHS_PT_SHORT, isInMonth, parseISO } from '@/lib/dates';
+import { MONTHS_PT_SHORT } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
 const HORIZON = 12;
@@ -16,90 +16,19 @@ const brief = (c: number) => {
 };
 
 export default function Projection() {
-  const {
-    loading, today, recurrences, transactions, investments, cards, invoiceView,
-    cashBalanceCents, totalInvestedCents, monthSummary,
-  } = useFinance();
+  const { loading, projection, everydaySpend, cashBalanceCents, totalInvestedCents } = useFinance();
 
-  const data = useMemo(() => {
-    const now = parseISO(today);
-    const startMonth = now.getMonth();
-    const startYear = now.getFullYear();
-    const cardIds = new Set(cards.map((c) => c.id));
-
-    const invBase = investments.reduce((s, i) => s + i.amountCents, 0);
-    const monthlyRate = invBase > 0
-      ? investments.reduce((s, i) => s + i.amountCents * (i.yieldRateBps / 10000), 0) / invBase
-      : 0;
-
-    let varSum = 0; let varCount = 0;
-    for (let k = 1; k <= 3; k += 1) {
-      const d = new Date(startYear, startMonth - k, 1);
-      const m = d.getMonth(); const y = d.getFullYear();
-      const s = transactions
-        .filter((t) => t.kind === 'expense' && t.status === 'cleared' && !t.recurrenceId
-          && !cardIds.has(t.accountId) && isInMonth(t.date, m, y))
-        .reduce((acc, t) => acc + t.amountCents, 0);
-      if (s > 0) { varSum += s; varCount += 1; }
-    }
-    const avgVariable = varCount > 0 ? Math.round(varSum / varCount) : 0;
-
-    let cash = cashBalanceCents();
-    let invested = totalInvestedCents();
-    // mês corrente: o que AINDA falta acontecer (fixos não pagos, faturas em
-    // aberto, previstos). O que já caiu está no cashBalanceCents().
-    const cur = monthSummary(startMonth, startYear);
-    const rows: {
-      label: string; total: number; invested: number; cash: number;
-      income: number; expenses: number; yield: number; isCurrent: boolean;
-    }[] = [];
-
-    for (let i = 0; i <= HORIZON; i += 1) {
-      const d = new Date(startYear, startMonth + i, 1);
-      const m = d.getMonth(); const y = d.getFullYear();
-      const monthStart = `${y}-${String(m + 1).padStart(2, '0')}-01`;
-      const monthEnd = `${y}-${String(m + 1).padStart(2, '0')}-31`;
-
-      const activeRec = recurrences.filter((r) => r.active
-        && r.startDate <= monthEnd && (!r.endDate || r.endDate >= monthStart));
-      const recIncome = activeRec.filter((r) => r.kind === 'income').reduce((s, r) => s + r.amountCents, 0);
-      const recExpense = activeRec
-        .filter((r) => r.kind === 'expense' && !(r.accountId && cardIds.has(r.accountId)))
-        .reduce((s, r) => s + r.amountCents, 0);
-      const futureCard = cards.reduce((s, c) => s + invoiceView(c.id, m, y).projectedCents, 0);
-
-      const yieldAmount = invested > 0 ? Math.round(invested * monthlyRate) : 0;
-
-      // delta de caixa: só o que AINDA falta acontecer (o que já caiu está em
-      // cashBalanceCents, a base de `cash`). Em meses futuros é o total mesmo,
-      // porque nada deles ainda aconteceu.
-      const incomeDelta = i === 0 ? cur.pendingIncomeCents : recIncome;
-      const expenseDelta = i === 0
-        ? cur.pendingExpenseCents
-        : recExpense + futureCard + avgVariable;
-
-      invested += i > 0 ? yieldAmount : 0;
-      cash += incomeDelta - expenseDelta;
-
-      // exibição: total do mês (realizado + pendente), não só o que falta —
-      // senão a linha do mês corrente "zera" conforme as coisas vão sendo
-      // recebidas/pagas, mesmo que o mês inteiro tenha tido bastante movimento.
-      const income = i === 0 ? cur.incomeRealizedCents + cur.pendingIncomeCents : incomeDelta;
-      const expenses = i === 0 ? cur.expenseRealizedCents + cur.pendingExpenseCents : expenseDelta;
-
-      rows.push({
-        label: `${MONTHS_PT_SHORT[m]}/${String(y).slice(2)}`,
-        total: cash + invested,
-        invested: Math.max(invested, 0),
-        cash: Math.max(cash, 0),
-        income,
-        expenses,
-        yield: yieldAmount,
-        isCurrent: i === 0,
-      });
-    }
-    return rows;
-  }, [today, recurrences, transactions, investments, cards, invoiceView, cashBalanceCents, totalInvestedCents, monthSummary]);
+  const data = useMemo(() => projection(HORIZON).map((r) => ({
+    label: `${MONTHS_PT_SHORT[r.month]}/${String(r.year).slice(2)}`,
+    total: r.totalCents,
+    invested: r.investedCents,
+    cash: r.cashCents,
+    income: r.incomeCents,
+    expenses: r.expenseCents,
+    yield: r.yieldCents,
+    isCurrent: r.isCurrent,
+  })), [projection]);
+  const spend = useMemo(() => everydaySpend(), [everydaySpend]);
 
   const patrimonioHoje = cashBalanceCents() + totalInvestedCents();
 
@@ -123,6 +52,15 @@ export default function Projection() {
           valueClass={growthPct >= 0 ? 'text-[#1F7A52]' : 'text-[#C8452F]'} />
       </div>
 
+      {spend.months > 0 && (
+        <p className="rounded-[14px] border border-border bg-card px-[18px] py-3 text-[12.5px] leading-relaxed text-muted-foreground">
+          Gasto do dia a dia considerado por mês:{' '}
+          <b className="font-semibold text-foreground">{formatBRL(spend.cardCents)}</b> no cartão e{' '}
+          <b className="font-semibold text-foreground">{formatBRL(spend.accountCents)}</b> na conta
+          {' '}(média {spend.months > 1 ? `dos últimos ${spend.months} meses` : 'do último mês'}, sem fixos nem parcelas).
+        </p>
+      )}
+
       {/* gráfico */}
       <div className="rounded-[18px] border border-border bg-card px-6 py-5">
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -137,11 +75,12 @@ export default function Projection() {
         </div>
         <div className="h-[240px]">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 20, right: 4, left: 4, bottom: 0 }} barCategoryGap="22%">
+            <BarChart data={data} margin={{ top: 20, right: 4, left: 4, bottom: 0 }} barCategoryGap="22%" stackOffset="sign">
               <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
               <XAxis dataKey="label" tickLine={false} axisLine={false}
                 tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} interval={0} />
               <YAxis hide />
+              <ReferenceLine y={0} stroke="hsl(var(--border))" />
               <Tooltip
                 formatter={(v: number, name) => [formatBRL(v), name === 'cash' ? 'Caixa' : 'Investido']}
                 labelFormatter={(l) => `Mês ${l}`}
@@ -228,9 +167,9 @@ export default function Projection() {
       </div>
 
       <p className="max-w-[720px] text-[12px] leading-relaxed text-[#7E6E66]">
-        Mês atual: parte do que ainda falta acontecer (fixos não pagos, faturas em aberto e previstos),
-        somada ao saldo de hoje. Meses seguintes: entradas e saídas fixas ativas + parcelas de cartão já
-        lançadas + média das saídas variáveis dos últimos 3 meses. Rendimento composto pela taxa média da carteira.
+        Mês atual: saldo de hoje, o que ainda falta acontecer (fixos não pagos, faturas em aberto e previstos)
+        e o gasto do dia a dia dos dias que restam. Meses seguintes: fixos ativos, parcelas de cartão já lançadas
+        e o gasto do dia a dia. Compras parceladas novas não são estimadas. Rendimento composto pela taxa média da carteira.
       </p>
     </div>
   );

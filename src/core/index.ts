@@ -3,6 +3,7 @@
 export type {
   FinanceData, OccurrenceView, InvoiceRow, InvoiceView, MemberSpend, MonthSummary, UUID,
 } from './types';
+export type { EverydaySpend, ProjectionRow } from './projection';
 export type { BudgetSummary, CategoryBudgetRow, EffectiveBudgetGroup } from './budget';
 
 export {
@@ -12,6 +13,7 @@ export {
 export { projectedCardFixos, computeInvoiceView } from './invoices';
 export { recurrenceOccurrences } from './recurrences';
 export { monthSummary } from './summary';
+export { everydaySpend, projection } from './projection';
 export { spendByMember, jointSpendCents, memberBalances, settlements } from './members';
 export { totalInvestedCents, investmentMonthlyYieldCents } from './investments';
 export { isPeriodLocked, wouldOverdraw, wouldExceedLimit } from './guards';
