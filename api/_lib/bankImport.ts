@@ -57,9 +57,21 @@ export interface MappedTx {
   invoiceRef: { refMonth: number; refYear: number } | null;
 }
 
+/**
+ * A Pluggy informa o mês do VENCIMENTO da fatura; no app a fatura é identificada
+ * pelo mês do FECHAMENTO. Quando o cartão vence no mês seguinte ao fechamento
+ * (mesma regra de `invoiceDates`), a competência é o mês anterior ao informado.
+ */
+export function invoiceRefFromDueMonth(
+  dueMonth: number, dueYear: number, closingDay: number, dueDay: number,
+): { refMonth: number; refYear: number } {
+  if (dueDay > closingDay) return { refMonth: dueMonth, refYear: dueYear };
+  return dueMonth === 1 ? { refMonth: 12, refYear: dueYear - 1 } : { refMonth: dueMonth - 1, refYear: dueYear };
+}
+
 /** Pura — testável sem rede nem banco. */
 export function mapPluggyTx(
-  p: PluggyTransaction, account: Pick<CardAccount, 'kind' | 'closing_day'>, todayISO = spDateISO(new Date()),
+  p: PluggyTransaction, account: Pick<CardAccount, 'kind' | 'closing_day' | 'due_day'>, todayISO = spDateISO(new Date()),
 ): MappedTx {
   const isCard = account.kind === 'card';
   const date = spDateISO(new Date(p.date));
@@ -83,7 +95,7 @@ export function mapPluggyTx(
   if (isCard && kind !== 'transfer') {
     const m = /^(\d{4})-(\d{2})/.exec(cc?.billForecastDate ?? '');
     invoiceRef = m
-      ? { refMonth: Number(m[2]), refYear: Number(m[1]) }
+      ? invoiceRefFromDueMonth(Number(m[2]), Number(m[1]), account.closing_day ?? 1, account.due_day ?? account.closing_day ?? 1)
       : resolveInvoiceRef(date, account.closing_day ?? 1);
   }
   const { y, m } = isoParts(date);

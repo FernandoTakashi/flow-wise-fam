@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { mapPluggyTx } from '../bankImport.js';
 import type { PluggyTransaction } from '../pluggy.js';
 
-const checking = { kind: 'checking', closing_day: null };
-const card = { kind: 'card', closing_day: 29 };
+const checking = { kind: 'checking', closing_day: null, due_day: null };
+const card = { kind: 'card', closing_day: 29, due_day: 6 };
+const visa = { kind: 'card', closing_day: 3, due_day: 10 };
 
 const tx = (p: Partial<PluggyTransaction>): PluggyTransaction => ({
   id: 'x', accountId: 'a', date: '2026-11-10T19:20:15.083Z', description: '', amount: 0,
@@ -27,15 +28,24 @@ describe('mapPluggyTx', () => {
     expect(m).toMatchObject({ kind: 'transfer', transfer_credit: false, amount_cents: 153691 });
   });
 
-  it('cartão: compra parcelada usa o mês da fatura que o banco informa', () => {
+  it('cartão: compra parcelada usa a fatura que o banco informa (vencimento → fechamento)', () => {
     const m = mapPluggyTx(tx({
       amount: 650.2, status: 'PENDING', date: '2027-06-26T03:00:00.000Z', description: 'FS PLAZA SULSAO PA10/10',
       creditCardMetadata: { installmentNumber: 10, totalInstallments: 10, billForecastDate: '2027-07' },
     }), card);
     expect(m).toMatchObject({
       kind: 'expense', status: 'pending', date: '2027-06-26', installment_no: 10, installment_of: 10,
-      ref_month: 7, ref_year: 2027, invoiceRef: { refMonth: 7, refYear: 2027 },
+      ref_month: 6, ref_year: 2027, invoiceRef: { refMonth: 6, refYear: 2027 },
     });
+  });
+
+  it('cartão: vence no mês seguinte ao fechamento → competência é o mês anterior ao informado', () => {
+    const ref = (billForecastDate: string, acc: typeof card) =>
+      mapPluggyTx(tx({ amount: 10, creditCardMetadata: { billForecastDate } }), acc).invoiceRef;
+    expect(ref('2026-12', card)).toEqual({ refMonth: 11, refYear: 2026 });
+    expect(ref('2027-01', card)).toEqual({ refMonth: 12, refYear: 2026 });
+    // fecha e vence no mesmo mês: igual ao informado
+    expect(ref('2026-12', visa)).toEqual({ refMonth: 12, refYear: 2026 });
   });
 
   it('cartão: sem previsão de fatura, cai pela data de fechamento', () => {
