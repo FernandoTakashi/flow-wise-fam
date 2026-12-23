@@ -1,4 +1,5 @@
 import type { MemberBalance, Settlement, UUID } from '@/types';
+import { spendFilter } from './spending';
 import type { FinanceData, MemberSpend } from './types';
 
 /**
@@ -6,9 +7,10 @@ import type { FinanceData, MemberSpend } from './types';
  * pagou. As compartilhadas ficam de fora — vão para jointSpendCents.
  */
 export function spendByMember(d: FinanceData, month: number, year: number): MemberSpend[] {
+  const counts = spendFilter(d.accounts);
   const totals: Record<string, number> = {};
   for (const t of d.transactions) {
-    if (t.kind !== 'expense' || t.status !== 'cleared' || t.shared) continue;
+    if (!counts(t) || t.shared) continue;
     if (t.refMonth !== month + 1 || t.refYear !== year) continue;
     if (t.memberId) totals[t.memberId] = (totals[t.memberId] ?? 0) + t.amountCents;
   }
@@ -19,8 +21,9 @@ export function spendByMember(d: FinanceData, month: number, year: number): Memb
 
 /** Total gasto "em conjunto" no mês (despesas marcadas como compartilhadas). */
 export function jointSpendCents(d: FinanceData, month: number, year: number): number {
+  const counts = spendFilter(d.accounts);
   return d.transactions
-    .filter((t) => t.kind === 'expense' && t.status === 'cleared' && t.shared
+    .filter((t) => counts(t) && t.shared
       && t.refMonth === month + 1 && t.refYear === year)
     .reduce((s, t) => s + t.amountCents, 0);
 }

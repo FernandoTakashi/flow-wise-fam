@@ -78,7 +78,7 @@ export default function Budget() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Orçamento" subtitle="Método 50/30/20 sobre sua renda fixa" />
+      <PageHeader title="Orçamento" subtitle="Método 50/30/20 · compra no cartão conta no mês da fatura" />
 
       <OnboardingTip pageKey="orcamento" title="Necessidade manda, Poupança é protegida">
         "Destinado" é quanto você separou por categoria (clique numa categoria pra ajustar). "Meta de referência" é só

@@ -199,6 +199,13 @@ describe('spend por membro', () => {
     expect(r).toEqual([{ memberId: 'u1', totalCents: 30000 }, { memberId: 'u2', totalCents: 10000 }]);
   });
 
+  it('parcela do cartão ainda não confirmada conta no mês da fatura', () => {
+    const card = acc({ id: 'card', kind: 'card' });
+    const p = tx({ accountId: 'card', status: 'pending', memberId: 'u2', amountCents: 7000, date: '2026-05-28' });
+    const r = spendByMember({ ...d, accounts: [card], transactions: [...d.transactions, p] }, 5, 2026);
+    expect(r[1]).toEqual({ memberId: 'u2', totalCents: 17000 });
+  });
+
   it('jointSpendCents soma só os shared do mês', () => {
     expect(jointSpendCents(d, 5, 2026)).toBe(50000);
     expect(jointSpendCents(d, 4, 2026)).toBe(0);

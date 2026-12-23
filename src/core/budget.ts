@@ -7,6 +7,7 @@
 //    passa de 50%, em vez de tirar da meta de Poupança.
 import { isInMonth } from '@/lib/dates';
 import { recurrenceOccurrences } from './recurrences';
+import { spendFilter } from './spending';
 import type { FinanceData, UUID } from './types';
 
 const AVG_MONTHS = 3;
@@ -79,11 +80,12 @@ function hasActiveExpenseRecurrence(d: FinanceData, categoryId: UUID, month: num
  * cheio do único mês em que aconteceu.
  */
 function avgSpentCents(d: FinanceData, categoryId: UUID, month: number, year: number): number {
+  const counts = spendFilter(d.accounts);
   let sum = 0;
   for (let k = 1; k <= AVG_MONTHS; k += 1) {
     const dt = new Date(year, month - k, 1);
     sum += d.transactions
-      .filter((t) => t.kind === 'expense' && t.status === 'cleared' && t.categoryId === categoryId
+      .filter((t) => counts(t) && t.categoryId === categoryId
         && t.refMonth === dt.getMonth() + 1 && t.refYear === dt.getFullYear())
       .reduce((s, t) => s + t.amountCents, 0);
   }

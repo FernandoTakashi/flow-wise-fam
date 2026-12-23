@@ -288,7 +288,7 @@ export default function Dashboard() {
             <div className="overflow-hidden rounded-[18px] border border-border bg-card">
               <div className="px-[22px] pb-3 pt-[18px]">
                 <div className="font-display text-[15.5px] font-bold text-foreground">Quem gastou mais</div>
-                <div className="text-[12px] text-muted-foreground">Despesas com competência em {mesLower}</div>
+                <div className="text-[12px] text-muted-foreground">Despesas de {mesLower} · cartão pelo mês da fatura</div>
               </div>
 
               {ranking.length > 0 && (

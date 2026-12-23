@@ -18,4 +18,5 @@ export { spendByMember, jointSpendCents, memberBalances, settlements } from './m
 export { totalInvestedCents, investmentMonthlyYieldCents } from './investments';
 export { isPeriodLocked, wouldOverdraw, wouldExceedLimit } from './guards';
 export { monthTxByDate, monthTxByRef, monthTxForList, listMonthOf } from './transactions';
+export { spendFilter, cumulativeSpend } from './spending';
 export { computeBudget, fixedIncomeCents, investedCents } from './budget';

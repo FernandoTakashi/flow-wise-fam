@@ -12,6 +12,7 @@ import {
   BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, ComposedChart, Line, AreaChart, Area,
 } from 'recharts';
+import { cumulativeSpend, spendFilter } from '@/core';
 import { formatBRL } from '@/lib/money';
 import { formatFullDate, isInMonth, isoParts, MONTHS_PT_SHORT } from '@/lib/dates';
 import type { Transaction } from '@/types';
@@ -45,8 +46,14 @@ export default function Reports() {
     return tKey >= startKey && tKey <= endKey;
   };
 
+  // competência: o cartão conta a fatura inteira; caixa: só o que já aconteceu
+  const isSpend = useMemo(
+    () => (lens === 'competencia' ? spendFilter(accounts) : (t: Transaction) => t.kind === 'expense' && t.status === 'cleared'),
+    [accounts, lens],
+  );
+
   const expenses = useMemo(() => transactions.filter((t) => {
-    if (t.kind !== 'expense' || t.status !== 'cleared') return false;
+    if (!isSpend(t)) return false;
     if (!inRange(t)) return false;
     if (category && t.categoryId !== category) return false;
     if (memberId && t.memberId !== memberId) return false;
@@ -54,7 +61,7 @@ export default function Reports() {
     if (search && !(t.description || '').toLowerCase().includes(search.toLowerCase())) return false;
     return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [transactions, range, category, memberId, accountId, search, lens]);
+  }), [transactions, range, category, memberId, accountId, search, lens, isSpend]);
 
   const incomes = useMemo(() => transactions.filter((t) =>
     t.kind === 'income' && t.status === 'cleared' && inRange(t),
@@ -83,33 +90,27 @@ export default function Reports() {
   }, [expenses, accountName]);
 
   const evolution = useMemo(() => {
-    const end0 = new Date(range.b);
+    const end0 = isoParts(range.b);
     const out: { name: string; Despesas: number; Receitas: number; Saldo: number }[] = [];
     for (let k = 5; k >= 0; k -= 1) {
-      const d = new Date(end0.getFullYear(), end0.getMonth() - k, 1);
+      const d = new Date(end0.y, end0.m - k, 1);
       const m = d.getMonth(); const y = d.getFullYear();
       const key = lens === 'competencia'
         ? (t: Transaction) => t.refMonth === m + 1 && t.refYear === y
         : (t: Transaction) => isInMonth(t.date, m, y);
-      const exp = transactions.filter((t) => t.kind === 'expense' && t.status === 'cleared' && key(t)).reduce((s, t) => s + t.amountCents, 0);
+      const exp = transactions.filter((t) => isSpend(t) && key(t)).reduce((s, t) => s + t.amountCents, 0);
       const inc = transactions.filter((t) => t.kind === 'income' && t.status === 'cleared' && key(t)).reduce((s, t) => s + t.amountCents, 0);
       out.push({ name: `${MONTHS_PT_SHORT[m]}/${String(y).slice(2)}`, Despesas: exp, Receitas: inc, Saldo: inc - exp });
     }
     return out;
-  }, [transactions, range.b, lens]);
+  }, [transactions, range.b, lens, isSpend]);
 
-  // velocidade de gasto: acumulado por dia (sempre pela data-caixa)
-  const pace = useMemo(() => {
-    const daily = new Map<string, number>();
-    for (const t of expenses) daily.set(t.date, (daily.get(t.date) ?? 0) + t.amountCents);
-    const days: string[] = [];
-    const s = new Date(range.a); const e = new Date(range.b);
-    for (let d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) {
-      days.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
-    }
-    let acc = 0;
-    return days.map((iso) => { acc += daily.get(iso) ?? 0; return { day: iso.slice(8) + '/' + iso.slice(5, 7), acumulado: acc }; });
-  }, [expenses, range]);
+  // velocidade de gasto: acumulado por dia (o último ponto é o total de despesas)
+  const pace = useMemo(
+    () => cumulativeSpend(expenses, range.a, range.b)
+      .map((p) => ({ day: `${p.dayISO.slice(8)}/${p.dayISO.slice(5, 7)}`, acumulado: p.totalCents })),
+    [expenses, range],
+  );
 
   const exportCsv = () => {
     const rows = [
@@ -156,7 +157,7 @@ export default function Reports() {
           </TabsList>
         </Tabs>
         <span className="text-[11px] text-muted-foreground">
-          {lens === 'competencia' ? 'compra no cartão conta no mês da fatura' : 'conta na data em que o dinheiro se move'}
+          {lens === 'competencia' ? 'compra no cartão conta no mês da fatura' : 'compra no cartão conta no dia da compra'}
         </span>
       </div>
 
@@ -227,7 +228,7 @@ export default function Reports() {
 
         <Card className="lg:col-span-2">
           <CardHeader className="p-4 pb-0"><CardTitle className="text-sm">Velocidade de gasto</CardTitle>
-            <CardDescription>Despesa acumulada no período (por data)</CardDescription></CardHeader>
+            <CardDescription>{lens === 'competencia' ? 'Despesa acumulada; compras do mês anterior entram no 1º dia' : 'Despesa acumulada no período (por data)'}</CardDescription></CardHeader>
           <CardContent className="h-[220px] p-4">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={pace} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
