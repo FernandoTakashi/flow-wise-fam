@@ -11,6 +11,7 @@ import { listTransactions, type PluggyCreds, type PluggyTransaction } from './pl
 import { credsForConnection } from './pluggyCreds.js';
 import { invoiceDates, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
 import { autoLinkRecurrences, markPaidInvoices } from './bankReconcile.js';
+import { pairOwnTransfers } from './ownTransfers.js';
 import {
   isOwnMoneyMove, learnCategories, nextCategory, type CategoryRef, type LearnedCategories, type UserChoice,
 } from './bankCategories.js';
@@ -167,13 +168,26 @@ async function ensureInvoiceRef(
   return id;
 }
 
-/** Reconcilia os lançamentos de uma conta ligada com o que a Pluggy manda. */
-export async function importAccount(db: SupabaseClient, t: ImportTarget): Promise<ImportResult> {
-  const result: ImportResult = { created: 0, updated: 0, deleted: 0, errors: [] };
-  const remote = (await listTransactions(t.creds, t.externalAccountId, t.importFrom))
+async function fetchRemote(t: ImportTarget): Promise<MappedTx[]> {
+  return (await listTransactions(t.creds, t.externalAccountId, t.importFrom))
     .map((p) => mapPluggyTx(p, t.account))
     // a Pluggy filtra por data em UTC; a regra do corte é pela data de SP
     .filter((m) => m.date >= t.importFrom && m.amount_cents > 0);
+}
+
+/** O que só dá pra saber olhando todas as contas da carteira juntas. */
+interface WalletContext {
+  remote: MappedTx[];
+  /** external_id dos dois lados de cada transferência entre contas da carteira */
+  ownTransfers: Set<string>;
+  /** algum banco não respondeu: quem já é transferência fica assim, mesmo sem achar o par */
+  keepTransfers: boolean;
+}
+
+/** Reconcilia os lançamentos de uma conta ligada com o que a Pluggy manda. */
+export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: WalletContext): Promise<ImportResult> {
+  const result: ImportResult = { created: 0, updated: 0, deleted: 0, errors: [] };
+  const remote = ctx?.remote ?? await fetchRemote(t);
   const remoteIds = new Set(remote.map((m) => m.external_id));
 
   const ex = await db.from('transactions')
@@ -202,11 +216,21 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget): Promis
 
       let row = byExt.get(m.external_id);
       if (!row) {
-        row = orphans.find((o) => !seen.has(o.id) && o.kind === m.kind && Number(o.amount_cents) === m.amount_cents
+        const kind = ctx?.ownTransfers.has(m.external_id) ? 'transfer' : m.kind;
+        row = orphans.find((o) => !seen.has(o.id) && o.kind === kind && Number(o.amount_cents) === m.amount_cents
           && (o.installment_no ?? null) === m.installment_no && dayDiff(o.date, m.date) <= MATCH_WINDOW_DAYS);
       }
-      // já ligado a um fixo: o tipo fica como estava, senão a baixa se perderia
-      if (row?.recurrence_id) { fields.kind = row.kind; fields.transfer_credit = row.transfer_credit; }
+      if (ctx?.ownTransfers.has(m.external_id)) {
+        // só mudou de conta dentro da carteira: não é gasto nem receita, nem baixa de fixo
+        fields.kind = 'transfer';
+        fields.transfer_credit = m.kind === 'income' || m.transfer_credit;
+        if (row?.recurrence_id) Object.assign(fields, { recurrence_id: null, occ_month: null, occ_year: null });
+        if (row && !row.category_user_at) fields.category_id = null;
+      } else if (row?.recurrence_id || (ctx?.keepTransfers && row?.kind === 'transfer')) {
+        // já ligado a um fixo: o tipo fica como estava, senão a baixa se perderia
+        fields.kind = row.kind;
+        fields.transfer_credit = row.transfer_credit;
+      }
       const categoryId = nextCategory({ ...m, kind: String(fields.kind) }, row ?? null, t.learned, t.categories);
       if (categoryId !== undefined) fields.category_id = categoryId;
       if (row) {
@@ -269,7 +293,17 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
   const categories = (cats.data ?? []) as CategoryRef[];
   const learned = learnCategories((chosen.data ?? []) as UserChoice[]);
 
+  const owners = [...new Set((links.data ?? [])
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .map((l) => (l as any).bank_connections?.created_by as string | null).filter((id): id is string => !!id))];
+  const people = await db.from('profiles').select('id, name').in('id', owners);
+  if (people.error) throw people.error;
+  const nameOf = new Map((people.data ?? []).map((p) => [p.id as string, p.name as string | null]));
+
   const total: ImportResult & { accounts: number } = { created: 0, updated: 0, deleted: 0, errors: [], accounts: 0 };
+  // 1º lê todas as contas, pra casar as transferências entre elas; só depois grava
+  const batches: { linkId: string; target: ImportTarget; remote: MappedTx[] }[] = [];
+  let keepTransfers = false;
   for (const l of links.data ?? []) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const acc = (l as any).accounts as CardAccount | null;
@@ -277,16 +311,30 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
     const conn = (l as any).bank_connections as { created_by: string | null; credential_id: string | null } | null;
     if (!acc) continue;
     try {
-      const r = await importAccount(db, {
+      const target: ImportTarget = {
         walletId, account: acc, externalAccountId: l.external_account_id as string,
         importFrom: l.import_from as string, ownerId: conn?.created_by ?? null,
         creds: await credsForConnection(db, conn?.credential_id),
         categories, learned,
-      });
+      };
+      batches.push({ linkId: l.id as string, target, remote: await fetchRemote(target) });
+    } catch (e) {
+      keepTransfers = true;
+      total.errors.push((e as Error).message);
+    }
+  }
+  const ownTransfers = pairOwnTransfers(batches.filter((b) => b.target.account.kind !== 'card').flatMap((b) => b.remote.map((m) => ({
+    id: m.external_id, accountId: b.target.account.id, date: m.date, amountCents: m.amount_cents, description: m.description,
+    incoming: m.kind === 'income' || m.transfer_credit, ownerName: nameOf.get(b.target.ownerId ?? '') ?? null,
+  }))));
+
+  for (const { linkId, target, remote } of batches) {
+    try {
+      const r = await importAccount(db, target, { remote, ownTransfers, keepTransfers });
       total.created += r.created; total.updated += r.updated; total.deleted += r.deleted;
       total.errors.push(...r.errors);
       total.accounts += 1;
-      await db.from('bank_accounts').update({ last_import_at: new Date().toISOString() }).eq('id', l.id);
+      await db.from('bank_accounts').update({ last_import_at: new Date().toISOString() }).eq('id', linkId);
     } catch (e) {
       total.errors.push((e as Error).message);
     }

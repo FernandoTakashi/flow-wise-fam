@@ -2,12 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PluggyTransaction } from '../pluggy.js';
 
-const remote: { list: PluggyTransaction[] } = { list: [] };
+const remote: { list: PluggyTransaction[]; byAccount: Record<string, PluggyTransaction[] | Error> } = { list: [], byAccount: {} };
 vi.mock('../pluggy.js', async (orig) => ({
   ...(await orig<typeof import('../pluggy.js')>()),
-  listTransactions: async () => remote.list,
+  listTransactions: async (_c: unknown, id: string) => {
+    const r = remote.byAccount[id] ?? remote.list;
+    if (r instanceof Error) throw r;
+    return r;
+  },
 }));
-const { importAccount } = await import('../bankImport.js');
+vi.mock('../pluggyCreds.js', () => ({ credsForConnection: async () => ({ clientId: '', clientSecret: '' }) }));
+const { importAccount, importWallet } = await import('../bankImport.js');
 const { learnCategories } = await import('../bankCategories.js');
 
 type Row = Record<string, unknown>;
@@ -37,6 +42,11 @@ function fakeDb(tables: Record<string, Row[]>) {
       select: () => q,
       eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return q; },
       gte: (k: string, v: string) => { filters.push((r) => String(r[k]) >= v); return q; },
+      lte: (k: string, v: string) => { filters.push((r) => String(r[k]) <= v); return q; },
+      is: (k: string, v: null) => { filters.push((r) => (r[k] ?? null) === v); return q; },
+      in: (k: string, v: unknown[]) => { filters.push((r) => v.includes(r[k])); return q; },
+      not: (k: string) => { filters.push((r) => (r[k] ?? null) !== null); return q; },
+      order: () => q,
       insert: (p: Row | Row[]) => { op = 'insert'; payload = p; return q; },
       update: (p: Row) => { op = 'update'; payload = p; return q; },
       delete: () => { op = 'delete'; return q; },
@@ -113,5 +123,71 @@ describe('importAccount', () => {
     Object.assign(txs()[1], { kind: 'expense', recurrence_id: 'fixo', category_id: 'Outros' });
     await run(conta);
     expect(txs().map((r) => r.kind)).toEqual(['transfer', 'expense']);
+  });
+});
+
+describe('importWallet — dinheiro entre contas da mesma carteira', () => {
+  let tables: Record<string, Row[]>;
+  const link = (id: string, owner: string) => ({
+    id: `ba-${id}`, wallet_id: 'w', external_account_id: id, import_from: '2026-11-01', account_id: id, type: 'BANK',
+    bank_connections: { created_by: owner, credential_id: null }, accounts: { id, kind: 'checking', closing_day: null, due_day: null },
+  });
+  const run = () => importWallet(fakeDb(tables), 'w');
+  const tx = (id: string) => tables.transactions.find((r) => r.external_id === id)!;
+  beforeEach(() => {
+    tables = {
+      transactions: [], card_invoices: [], recurrences: [],
+      categories: categories.map((c) => ({ ...c, wallet_id: 'w', archived: false })),
+      profiles: [{ id: 'ana', name: 'Ana Souza' }, { id: 'beto', name: 'Beto Lima' }],
+      bank_accounts: [link('salario', 'ana'), link('dia', 'ana'), link('beto', 'beto')],
+    };
+    remote.byAccount = {
+      // a transferência dela pra ela mesma vem como gasto comum no banco de origem
+      salario: [p('s1', { amount: -5000, description: 'PIX ENVIADO - DES Ana Maria 10/11 - DOCTO: 1', categoryId: '05000000' })],
+      dia: [
+        p('d1', { amount: 5000, description: 'Transferência Recebida|ANA MARIA SOUZA', categoryId: '04000000' }),
+        p('d2', { amount: -3000, description: 'Transferência enviada pelo Pix|BETO CARLOS LIMA', categoryId: '05000000' }),
+        p('d3', { amount: -80, description: 'Transferência enviada pelo Pix|CARLA DIAS', categoryId: '05000000' }),
+      ],
+      beto: [
+        p('b1', { amount: 3000, description: 'Pix recebido Ana Maria Souza', categoryId: '05000000' }),
+        p('b2', { amount: 80, description: 'Pix recebido Davi Reis', categoryId: '05000000' }),
+      ],
+    };
+  });
+
+  it('os dois lados viram transferência; valor igual com outra pessoa continua gasto e receita', async () => {
+    expect(await run()).toMatchObject({ created: 6, errors: [] });
+    expect(['s1', 'd1', 'd2', 'b1'].map((id) => [tx(id).kind, tx(id).transfer_credit]))
+      .toEqual([['transfer', false], ['transfer', true], ['transfer', false], ['transfer', true]]);
+    expect([tx('d3').kind, tx('b2').kind]).toEqual(['expense', 'income']);
+    expect(await run()).toMatchObject({ created: 0, updated: 0, deleted: 0, errors: [] });
+  });
+
+  it('corrige o que já tinha entrado como gasto/receita e solta o fixo que estava ligado', async () => {
+    const all = remote.byAccount;
+    remote.byAccount = { ...all, salario: [], dia: [] };
+    await run();
+    expect(tx('b1').kind).toBe('income');
+    Object.assign(tx('b1'), { recurrence_id: 'salario-ana', occ_month: 11, occ_year: 2026 });
+    remote.byAccount = all;
+    await run();
+    expect(tx('b1')).toMatchObject({ kind: 'transfer', transfer_credit: true, recurrence_id: null, occ_month: null, category_id: null });
+  });
+
+  it('se um banco falha na hora, a transferência já reconhecida não volta a ser gasto', async () => {
+    await run();
+    remote.byAccount = { ...remote.byAccount, beto: new Error('fora do ar') };
+    expect((await run()).errors).toEqual(['fora do ar']);
+    expect(tx('d2').kind).toBe('transfer');
+  });
+
+  it('só vale no mesmo dia ou no seguinte, e um lançamento não serve a dois', async () => {
+    (remote.byAccount.beto as PluggyTransaction[]).push(
+      p('b3', { amount: 3000, description: 'Pix recebido Ana Maria Souza', categoryId: '05000000' }),
+      p('b4', { amount: 3000, description: 'Pix recebido Ana Maria Souza', categoryId: '05000000', date: '2026-11-20T15:00:00Z' }),
+    );
+    await run();
+    expect(['b1', 'b3', 'b4'].map((id) => tx(id).kind).sort()).toEqual(['income', 'income', 'transfer']);
   });
 });
