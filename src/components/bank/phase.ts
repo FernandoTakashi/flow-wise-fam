@@ -19,7 +19,7 @@ export function phaseLong(v: InvoiceView): string {
   if (v.phase === 'open') return `Fecha em ${formatDayMonthShort(v.closingISO)} e vence em ${due}`;
   if (v.phase === 'closed') return `Fechou em ${formatDayMonthShort(v.closingISO)} e vence em ${due}`;
   if (v.phase === 'late') return `Venceu em ${due}`;
-  if (v.phase === 'paid') return `Venceu em ${due}`;
+  if (v.phase === 'paid') return `Vencimento em ${due}`;
   return `Vence em ${due}. São as parcelas e os fixos já conhecidos`;
 }
 
