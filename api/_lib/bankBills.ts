@@ -62,24 +62,28 @@ export function planInvoices({ bills, invoices, payments, spentByInvoice, card, 
   const last = mapped[mapped.length - 1];
   if (!last) return [];
 
-  // pagamentos depois do último fechamento que o banco ainda não listou em fatura nenhuma
-  const since = (l: { date: string; cents: number }[]) => sum(l.filter((p) => p.date >= last.closing));
-  const notListedYet = Math.max(0, since(payments) - since(mapped.flatMap((b) => b.paid)));
-
   // O que sobra de uma fatura é adiantamento da próxima. O Nubank lista o adiantamento na
   // fatura anterior e publica a seguinte já descontada (até zerada): aqui o total volta a ser
   // o das compras, sem nunca passar da soma delas.
+  // Sobra só conta com pagamento que entrou no extrato: a lista da fatura às vezes repete
+  // o mesmo pagamento (visto no Itaú) e viraria um adiantamento que não existe.
+  const firstImported = payments.reduce((min, p) => (p.date < min ? p.date : min), '9999-12-31');
   let ahead = 0;
   const settled = new Map<number, { total: number; paid: number }>();
-  for (const bill of mapped) {
+  mapped.forEach((bill, k) => {
     const inv = invoices.find((i) => order(i) === order(bill));
     const spent = (inv && spentByInvoice.get(inv.id)) ?? 0;
-    const total = Math.max(bill.total, Math.min(bill.total + ahead, spent));
-    const available = ahead + sum(bill.paid) + (bill === last ? notListedYet : 0);
-    const paid = Math.max(0, Math.min(available, total));
-    ahead = Math.max(0, available - paid);
-    settled.set(order(bill), { total, paid });
-  }
+    const total = Math.max(0, bill.total, Math.min(bill.total + ahead, spent));
+    const listed = [...new Map(bill.paid.map((p) => [`${p.date} ${p.cents}`, p])).values()];
+    const nextClosing = mapped[k + 1]?.closing ?? '9999-12-31';
+    const received = sum(payments.filter((p) => p.date >= bill.closing && p.date < nextClosing));
+    // pago antes de o app começar a importar: só a lista do banco sabe
+    const beforeImport = sum(listed.filter((p) => p.date >= bill.closing && p.date < firstImported));
+    const available = ahead + received + (payments.length ? beforeImport : 0);
+    const covered = Math.min(available, total);
+    ahead = received > 0 || ahead > 0 ? available - covered : 0;
+    settled.set(order(bill), { total, paid: Math.max(covered, Math.min(sum(listed), total)) });
+  });
 
   const gap = usualGapDays(mapped)!;
   const next: InvoicePatch[] = [];

@@ -80,6 +80,18 @@ describe('faturas do banco', () => {
     });
   });
 
+  it('pagamento repetido na lista do banco não vira adiantamento', () => {
+    const repetido = [bills[0], bill('b10', '2026-10-30', '2026-11-06', 700, [['2026-11-02', 700], ['2026-11-02', 700]]), bills[2]];
+    const p = plan({ bills: repetido, payments: [{ date: '2026-11-02', cents: 70000 }, { date: '2026-12-08', cents: 100000 }] });
+    expect(p.get('nov')).toMatchObject({ status: 'paid', bank_total_cents: 100000, bank_paid_cents: 100000 });
+    expect(p.get('dez')).toMatchObject({ status: 'open', bank_paid_cents: 0 });
+  });
+
+  it('sobra antiga, de antes da importação, não abate a fatura aberta', () => {
+    const antiga = [bill('b9', '2026-09-29', '2026-10-06', 500, [['2026-10-01', 500], ['2026-10-20', 21.4]]), ...bills.slice(1)];
+    expect(plan({ bills: antiga }).get('dez')).toMatchObject({ bank_paid_cents: 0 });
+  });
+
   it('sem mudança não gera atualização', () => {
     const first = plan({});
     const same = [inv('nov', 11, 2026, first.get('nov')), inv('dez', 12, 2026, first.get('dez')), inv('jan', 1, 2027, first.get('jan'))];
