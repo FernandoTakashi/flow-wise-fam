@@ -40,15 +40,23 @@ export function cashBalanceCents(d: FinanceData, uptoISO?: string): number {
   return spendingAccounts(d).reduce((s, a) => s + accountBalance(a, d.transactions, uptoISO ?? d.today), 0);
 }
 
-/** Limite do cartão: o do banco; sem banco, o cadastrado. null = ninguém informou. */
+/**
+ * Limite do cartão: o do banco; sem banco, o cadastrado. null = ninguém informou.
+ * O Nubank informa o limite máximo aprovado, não o que está em uso no cartão: aí
+ * vale usado + livre, que é menor.
+ */
 export function cardLimitCents(d: FinanceData, cardId: string): number | null {
   const card = d.accounts.find((a) => a.id === cardId);
-  return card?.bank ? card.bank.limitCents : card?.creditLimitCents ?? null;
+  if (!card?.bank) return card?.creditLimitCents ?? null;
+  const { limitCents, availableCents, balanceCents } = card.bank;
+  if (limitCents == null || availableCents == null || balanceCents == null) return limitCents;
+  return Math.min(limitCents, availableCents + Math.max(0, balanceCents));
 }
 
 export function cardCommittedCents(d: FinanceData, cardId: string): number {
-  const bank = d.accounts.find((a) => a.id === cardId)?.bank;
-  if (bank?.limitCents != null && bank.availableCents != null) return bank.limitCents - bank.availableCents;
+  const available = d.accounts.find((a) => a.id === cardId)?.bank?.availableCents;
+  const limit = cardLimitCents(d, cardId);
+  if (limit != null && available != null) return limit - available;
   return cardCommitted(cardId, d.transactions, d.invoices);
 }
 

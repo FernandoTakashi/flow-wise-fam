@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Account, CardInvoice, Transaction } from '@/types';
 import type { FinanceData } from '@/core';
 import {
-  accountLabel, attachBanks, cardAvailableCents, cardCommittedCents, cardNow, computeInvoiceView, monthSummary,
+  accountLabel, attachBanks, cardAvailableCents, cardCommittedCents, cardLimitCents, cardNow, computeInvoiceView, monthSummary,
 } from '@/core';
 
 const acc = (o: Partial<Account>): Account => ({
@@ -74,10 +74,17 @@ describe('dados do banco no cartão', () => {
   });
 
   it('limite e disponível são os do banco, não os digitados', () => {
-    const [card] = attachBanks([acc({ creditLimitCents: 3000000 })], [row('k', 'gold', { limitCents: 2400000, availableCents: 400000 })]);
+    const [card] = attachBanks([acc({ creditLimitCents: 3000000 })], [row('k', 'gold', { limitCents: 2400000, availableCents: 400000, balanceCents: 2000000 })]);
     const d = base({ accounts: [card] });
     expect(cardAvailableCents(d, 'k')).toBe(400000);
     expect(cardCommittedCents(d, 'k')).toBe(2000000);
+  });
+
+  it('limite ajustado abaixo do aprovado: vale o que está em uso', () => {
+    const [card] = attachBanks([acc({})], [row('k', 'gold', { limitCents: 1200000, availableCents: 35000, balanceCents: 15000 })]);
+    const d = base({ accounts: [card] });
+    expect(cardLimitCents(d, 'k')).toBe(50000);
+    expect(cardAvailableCents(d, 'k')).toBe(35000);
   });
 
   it('cartão com nome genérico herda o banco da conta da mesma conexão', () => {

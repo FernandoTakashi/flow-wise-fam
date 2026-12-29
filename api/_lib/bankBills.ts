@@ -62,23 +62,35 @@ export function planInvoices({ bills, invoices, payments, spentByInvoice, card, 
   const last = mapped[mapped.length - 1];
   if (!last) return [];
 
-  // pagamentos depois do último fechamento: primeiro o que falta da fatura fechada, o resto é adiantado
-  const received = sum(payments.filter((p) => p.date >= last.closing));
-  const alreadyListed = sum(last.paid.filter((p) => p.date >= last.closing));
-  const missing = Math.max(0, last.total - sum(last.paid));
-  const notListedYet = Math.min(missing, Math.max(0, received - alreadyListed));
-  let ahead = Math.max(0, received - alreadyListed - notListedYet);
+  // pagamentos depois do último fechamento que o banco ainda não listou em fatura nenhuma
+  const since = (l: { date: string; cents: number }[]) => sum(l.filter((p) => p.date >= last.closing));
+  const notListedYet = Math.max(0, since(payments) - since(mapped.flatMap((b) => b.paid)));
+
+  // O que sobra de uma fatura é adiantamento da próxima. O Nubank lista o adiantamento na
+  // fatura anterior e publica a seguinte já descontada (até zerada): aqui o total volta a ser
+  // o das compras, sem nunca passar da soma delas.
+  let ahead = 0;
+  const settled = new Map<number, { total: number; paid: number }>();
+  for (const bill of mapped) {
+    const inv = invoices.find((i) => order(i) === order(bill));
+    const spent = (inv && spentByInvoice.get(inv.id)) ?? 0;
+    const total = Math.max(bill.total, Math.min(bill.total + ahead, spent));
+    const available = ahead + sum(bill.paid) + (bill === last ? notListedYet : 0);
+    const paid = Math.max(0, Math.min(available, total));
+    ahead = Math.max(0, available - paid);
+    settled.set(order(bill), { total, paid });
+  }
 
   const gap = usualGapDays(mapped)!;
   const next: InvoicePatch[] = [];
   for (const inv of [...invoices].sort((a, b) => order(a) - order(b))) {
     const bill = mapped.find((b) => order(b) === order(inv));
     if (bill) {
-      const paid = sum(bill.paid) + (bill === last ? notListedYet : 0);
+      const { total, paid } = settled.get(order(bill))!;
       next.push({
         id: inv.id, closing_date: bill.closing, due_date: bill.due, bank_bill_id: bill.id,
-        bank_total_cents: bill.total, bank_paid_cents: paid,
-        status: paid >= bill.total - TOLERANCE_CENTS ? 'paid' : 'closed',
+        bank_total_cents: total, bank_paid_cents: paid,
+        status: paid >= total - TOLERANCE_CENTS ? 'paid' : 'closed',
       });
     } else if (order(inv) > order(last)) {
       const dueOffset = dueDay > closingDay ? 0 : 1;

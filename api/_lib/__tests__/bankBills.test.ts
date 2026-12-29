@@ -57,6 +57,29 @@ describe('faturas do banco', () => {
     expect(p.get('dez')).toMatchObject({ bank_paid_cents: 0 });
   });
 
+  describe('adiantado listado na fatura anterior (Nubank)', () => {
+    const pagas: [string, number][] = [['2026-12-02', 1000], ['2026-12-26', 420.19], ['2026-12-28', 22.9]];
+    const recebidos = [{ date: '2026-12-02', cents: 100000 }, { date: '2026-12-26', cents: 42019 }, { date: '2026-12-28', cents: 2290 }];
+    const o = { payments: recebidos, spentByInvoice: new Map([['nov', 100000], ['dez', 44310], ['jan', 2140]]) };
+    const nov = bill('b11', '2026-11-27', '2026-12-07', 1000, pagas);
+
+    it('fatura publicada zerada volta a mostrar o total das compras, paga', () => {
+      const p = plan({ ...o, bills: [...bills.slice(0, 2), nov, bill('b12', '2026-12-29', '2027-01-06', 0)] });
+      expect(p.get('nov')).toMatchObject({ status: 'paid', bank_total_cents: 100000, bank_paid_cents: 100000 });
+      expect(p.get('dez')).toMatchObject({ status: 'paid', bank_total_cents: 44309, bank_paid_cents: 44309 });
+      expect(p.get('jan')).toMatchObject({ status: 'open', bank_paid_cents: 0 });
+    });
+
+    it('antes de a seguinte fechar, o adiantado abate a que está aberta', () => {
+      expect(plan({ ...o, bills: [...bills.slice(0, 2), nov] }).get('dez')).toMatchObject({ status: 'open', bank_paid_cents: 44309 });
+    });
+
+    it('banco que publica o total cheio não soma o adiantado de novo', () => {
+      const p = plan({ ...o, bills: [...bills.slice(0, 2), nov, bill('b12', '2026-12-29', '2027-01-06', 443.1)] });
+      expect(p.get('dez')).toMatchObject({ status: 'paid', bank_total_cents: 44310, bank_paid_cents: 44309 });
+    });
+  });
+
   it('sem mudança não gera atualização', () => {
     const first = plan({});
     const same = [inv('nov', 11, 2026, first.get('nov')), inv('dez', 12, 2026, first.get('dez')), inv('jan', 1, 2027, first.get('jan'))];

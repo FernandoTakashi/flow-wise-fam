@@ -361,7 +361,7 @@ function PendRow({ icon, bank, name, meta, late, value, valueSub, button }: {
 function DashboardSkeleton() {
   return (
     <div className="grid gap-9 pt-2 lg:grid-cols-[minmax(0,1fr)_400px]">
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 content-start gap-2.5">
         {[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-[20px] bg-muted" />)}
       </div>
       <div className="h-[480px] animate-pulse rounded-[28px] bg-muted" />
