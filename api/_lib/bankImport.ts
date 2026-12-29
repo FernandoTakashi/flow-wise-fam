@@ -9,7 +9,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listTransactions, type PluggyCreds, type PluggyTransaction } from './pluggy.js';
 import { credsForConnection } from './pluggyCreds.js';
-import { invoiceDates, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
+import { syncBills } from './bankBills.js';
+import { invoiceDates, invoiceRefFromDueMonth, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
 import { autoLinkRecurrences, markPaidInvoices } from './bankReconcile.js';
 import { pairOwnTransfers } from './ownTransfers.js';
 import {
@@ -67,18 +68,6 @@ export interface MappedTx {
   invoiceRef: { refMonth: number; refYear: number } | null;
   /** categoria da Pluggy (código) — vira categoria da carteira em `nextCategory` */
   pluggyCategoryId: string | null;
-}
-
-/**
- * A Pluggy informa o mês do VENCIMENTO da fatura; no app a fatura é identificada
- * pelo mês do FECHAMENTO. Quando o cartão vence no mês seguinte ao fechamento
- * (mesma regra de `invoiceDates`), a competência é o mês anterior ao informado.
- */
-export function invoiceRefFromDueMonth(
-  dueMonth: number, dueYear: number, closingDay: number, dueDay: number,
-): { refMonth: number; refYear: number } {
-  if (dueDay > closingDay) return { refMonth: dueMonth, refYear: dueYear };
-  return dueMonth === 1 ? { refMonth: 12, refYear: dueYear - 1 } : { refMonth: dueMonth - 1, refYear: dueYear };
 }
 
 /** Pura — testável sem rede nem banco. */
@@ -331,6 +320,8 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
     incoming: m.kind === 'income' || m.transfer_credit, ownerName: nameOf.get(b.target.ownerId ?? '') ?? null,
   }))));
 
+  // cartões cuja fatura o banco publica: a situação vem dele, não do pagamento importado
+  const billed = new Set<string>();
   for (const { linkId, target, remote } of batches) {
     try {
       const r = await importAccount(db, target, { remote, ownTransfers, keepTransfers });
@@ -338,6 +329,10 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
       total.errors.push(...r.errors);
       total.accounts += 1;
       await db.from('bank_accounts').update({ last_import_at: new Date().toISOString() }).eq('id', linkId);
+      if (target.account.kind === 'card'
+        && await syncBills(db, target.creds, target.externalAccountId, target.account, spDateISO(new Date()))) {
+        billed.add(target.account.id);
+      }
     } catch (e) {
       total.errors.push((e as Error).message);
     }
@@ -346,7 +341,7 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
   // conciliação: fixos com regra aprendida e faturas pagas pelo pagamento importado
   try { total.fixosLinked = await autoLinkRecurrences(db, walletId, spDateISO(new Date())); }
   catch (e) { total.errors.push(`fixos: ${(e as Error).message}`); }
-  try { total.invoicesPaid = await markPaidInvoices(db, walletId); }
+  try { total.invoicesPaid = await markPaidInvoices(db, walletId, billed); }
   catch (e) { total.errors.push(`faturas: ${(e as Error).message}`); }
   return total;
 }

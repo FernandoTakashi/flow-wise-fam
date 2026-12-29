@@ -22,7 +22,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Dia a dia',
     items: [
-      { title: 'Dashboard', href: '/', icon: LayoutDashboard, exact: true },
+      { title: 'Início', href: '/', icon: LayoutDashboard, exact: true },
       { title: 'Lançamentos', href: '/lancamentos', icon: ArrowDownCircle, badge: 'tx' },
       { title: 'Receitas', href: '/receitas', icon: ArrowUpCircle },
       { title: 'Gastos fixos', href: '/fixos', icon: Repeat, badge: 'fixos' },

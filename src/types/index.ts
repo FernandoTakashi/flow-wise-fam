@@ -54,6 +54,22 @@ export interface Account {
   dueDay?: number | null;
   creditLimitCents?: number | null;
   archived: boolean;
+  /** o que o banco informa, quando a conta está ligada (Open Finance) */
+  bank?: BankLink;
+}
+
+export interface BankLink {
+  bank: string;               // BankKey (src/core/banks.ts)
+  number: string | null;      // 4 últimos dígitos
+  ownerId: UUID | null;
+  balanceCents: number | null;
+  limitCents: number | null;
+  availableCents: number | null;
+  brand: string | null;
+  level: string | null;
+  /** desde quando os lançamentos vêm do banco (null = ligada só pra conferir saldo) */
+  importFrom: string | null;
+  syncedAt: string | null;
 }
 
 export interface Category {
@@ -113,6 +129,10 @@ export interface CardInvoice {
   dueDate: string;
   status: InvoiceStatus;
   paidTransactionId?: UUID | null;
+  /** fatura publicada pelo banco: total cobrado; null enquanto está aberta */
+  bankTotalCents?: number | null;
+  /** quanto já foi pago, segundo o banco (inclui adiantado) */
+  bankPaidCents?: number | null;
 }
 
 export interface TransactionSplit {

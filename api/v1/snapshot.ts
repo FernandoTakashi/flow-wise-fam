@@ -20,7 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!membership) { res.status(403).json({ error: 'not_a_member' }); return; }
 
   try {
-    const [members, accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, settingsRes, locks] =
+    const [members, accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, bankAccounts, settingsRes, locks] =
       await Promise.all([
         db.from('wallet_members').select('wallet_id, user_id, role, profiles(id, name, email)').eq('wallet_id', walletId),
         db.from('accounts').select('*').eq('wallet_id', walletId).order('created_at'),
@@ -31,11 +31,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         db.from('transactions').select('*, transaction_splits(*)').eq('wallet_id', walletId)
           .order('date', { ascending: false }).order('created_at', { ascending: true }),
         db.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', walletId).order('balance_cents', { ascending: false }),
+        db.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', walletId),
         db.from('wallet_settings').select('*').eq('wallet_id', walletId).maybeSingle(),
         db.from('period_locks').select('*').eq('wallet_id', walletId),
       ]);
 
-    for (const r of [members, accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments]) {
+    for (const r of [members, accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, bankAccounts]) {
       if (r.error) { res.status(500).json({ error: 'db_error', detail: r.error.message }); return; }
     }
 
@@ -58,6 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       invoices: invoices.data ?? [],
       transactions: transactions.data ?? [],
       investments: investments.data ?? [],
+      bankAccounts: bankAccounts.data ?? [],
       settings,
       periodLocks: locks.data ?? [],
       warnings,

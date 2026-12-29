@@ -37,6 +37,13 @@ export const parseISO = (iso: string): Date => {
 export const formatDayMonth = (iso: string): string =>
   new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(parseISO(iso));
 
+const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+/** "6 jan" */
+export const formatDayMonthShort = (iso: string): string => {
+  const { m, d } = isoParts(iso);
+  return `${d} ${MONTHS_SHORT[m]}`;
+};
+
 export const formatFullDate = (iso: string): string =>
   new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(parseISO(iso));
 

@@ -93,6 +93,8 @@ export interface PluggyAccount {
     creditLimit?: number | null;
     availableCreditLimit?: number | null;
     balanceDueDate?: string | null;
+    brand?: string | null;     // VISA | MASTERCARD…
+    level?: string | null;     // GOLD | PLATINUM | BLACK…
   } | null;
 }
 
@@ -147,6 +149,20 @@ async function listV2<T>(creds: PluggyCreds, base: string, query: string): Promi
 /** Todos os lançamentos da conta desde `dateFrom` (yyyy-mm-dd). */
 export const listTransactions = (creds: PluggyCreds, accountId: string, dateFrom: string): Promise<PluggyTransaction[]> =>
   listV2(creds, '/v2/transactions', `accountId=${encodeURIComponent(accountId)}&dateFrom=${dateFrom}`);
+
+/** Fatura já fechada pelo banco (a que está aberta não aparece). */
+export interface PluggyBill {
+  id: string;
+  dueDate: string;
+  billClosingDate?: string | null;
+  totalAmount?: number | null;
+  payments?: { paymentDate?: string | null; amount?: number | null }[] | null;
+}
+
+export async function listBills(creds: PluggyCreds, accountId: string): Promise<PluggyBill[]> {
+  const r = await get<{ results?: PluggyBill[] }>(creds, `/bills?accountId=${encodeURIComponent(accountId)}`);
+  return r.results ?? [];
+}
 
 export interface PluggyInvestment {
   id: string;

@@ -1,16 +1,18 @@
 // Núcleo de domínio da CaRe Wallet — funções puras de leitura, sem React nem
 // Supabase. O FinanceContext e (no futuro) a API/o app mobile consomem daqui.
 export type {
-  FinanceData, OccurrenceView, InvoiceRow, InvoiceView, MemberSpend, MonthSummary, UUID,
+  FinanceData, OccurrenceView, InvoiceRow, InvoiceView, InvoicePhase, CardNow, MemberSpend, MonthSummary, UUID,
 } from './types';
 export type { EverydaySpend, ProjectionRow } from './projection';
 export type { BudgetSummary, CategoryBudgetRow, EffectiveBudgetGroup } from './budget';
 
 export {
   accountBalance, cardCommitted, spendingAccounts, cards,
-  accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents,
+  accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents,
 } from './balances';
-export { projectedCardFixos, computeInvoiceView } from './invoices';
+export { projectedCardFixos, computeInvoiceView, cardNow } from './invoices';
+export { attachBanks, bankFromText, bankKey, accountLabel, BANK_NAME } from './banks';
+export type { BankKey } from './banks';
 export { recurrenceOccurrences } from './recurrences';
 export { monthSummary } from './summary';
 export { everydaySpend, projection } from './projection';

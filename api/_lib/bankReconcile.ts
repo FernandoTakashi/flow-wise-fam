@@ -131,14 +131,16 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
  * Pagamento importado no cartão (transferência que credita o cartão) quita a
  * fatura em aberto cujo período cobre a data do pagamento: fechada antes dele
  * e vencendo até 10 dias depois. Marca paga e liga o pagamento à fatura.
+ * Só pra cartão sem fatura publicada pelo banco (`billed` = os que têm, ver bankBills).
  */
-export async function markPaidInvoices(db: SupabaseClient, walletId: string): Promise<number> {
+export async function markPaidInvoices(db: SupabaseClient, walletId: string, billed: Set<string> = new Set()): Promise<number> {
   const cards = await db.from('bank_accounts').select('account_id')
     .eq('wallet_id', walletId).eq('type', 'CREDIT').not('account_id', 'is', null).not('import_from', 'is', null);
   if (cards.error) throw cards.error;
   let count = 0;
   for (const c of cards.data ?? []) {
     const cardId = c.account_id as string;
+    if (billed.has(cardId)) continue;
     const [pays, invs] = await Promise.all([
       db.from('transactions').select('id, date')
         .eq('account_id', cardId).eq('source', 'import').eq('kind', 'transfer').eq('transfer_credit', true)

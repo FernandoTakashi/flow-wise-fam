@@ -150,7 +150,7 @@ describe('computeInvoiceView', () => {
   it('postedCents = Σ despesas da fatura; previstos entram no projected', () => {
     const d = base({
       accounts: [acc({ id: 'card', kind: 'card', closingDay: 5 })],
-      invoices: [inv({ id: 'i6', accountId: 'card', refMonth: 6, refYear: 2026, status: 'open' })],
+      invoices: [inv({ id: 'i6', accountId: 'card', refMonth: 6, refYear: 2026, status: 'open', closingDate: '2026-06-25', dueDate: '2026-07-02' })],
       transactions: [
         tx({ accountId: 'card', cardInvoiceId: 'i6', kind: 'expense', amountCents: 15000 }),
         tx({ accountId: 'card', cardInvoiceId: 'i6', kind: 'expense', amountCents: 5000 }),

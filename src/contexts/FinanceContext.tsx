@@ -9,7 +9,7 @@ import { apiFetch } from '@/lib/api';
 import * as core from '@/core';
 import { accountBalance, cardCommitted } from '@/core';
 import type {
-  FinanceData, OccurrenceView, InvoiceView, MemberSpend, MonthSummary, BudgetSummary,
+  CardNow, FinanceData, OccurrenceView, InvoiceView, MemberSpend, MonthSummary, BudgetSummary,
 } from '@/core';
 import type {
   Account, AccountKind, BudgetGroup, CardInvoice, Category, CategoryBudget, CategoryKind, InvoiceStatus,
@@ -39,6 +39,14 @@ const mapAccount = (r: any): Account => ({
   creditLimitCents: r.credit_limit_cents == null ? null : Number(r.credit_limit_cents),
   archived: !!r.archived,
 });
+const cents = (v: any): number | null => (v == null ? null : Number(v));
+const mapBankRow = (r: any) => ({
+  connectionId: r.connection_id as string, accountId: (r.account_id ?? null) as string | null, bankName: (r.name ?? '') as string,
+  number: r.number ?? null, ownerId: r.bank_connections?.created_by ?? null,
+  balanceCents: cents(r.balance_cents), limitCents: cents(r.credit_limit_cents), availableCents: cents(r.available_cents),
+  brand: r.card_brand ?? null, level: r.card_level ?? null, importFrom: r.import_from ?? null,
+  syncedAt: r.bank_connections?.last_synced_at ?? null,
+});
 const mapCategory = (r: any): Category => ({
   id: r.id, walletId: r.wallet_id, name: r.name, kind: r.kind, icon: r.icon, color: r.color, archived: !!r.archived,
   budgetGroup: r.budget_group ?? null,
@@ -57,6 +65,8 @@ const mapRecurrence = (r: any): Recurrence => ({
 const mapInvoice = (r: any): CardInvoice => ({
   id: r.id, walletId: r.wallet_id, accountId: r.account_id, refMonth: r.ref_month, refYear: r.ref_year,
   closingDate: r.closing_date, dueDate: r.due_date, status: r.status, paidTransactionId: r.paid_transaction_id,
+  bankTotalCents: r.bank_total_cents == null ? null : Number(r.bank_total_cents),
+  bankPaidCents: r.bank_paid_cents == null ? null : Number(r.bank_paid_cents),
 });
 const mapTransaction = (r: any): Transaction => ({
   id: r.id, walletId: r.wallet_id, accountId: r.account_id, kind: r.kind,
@@ -90,11 +100,13 @@ const mapLock = (r: any): PeriodLock => ({
 interface SnapshotRows {
   members: unknown[]; accounts: unknown[]; categories: unknown[]; categoryBudgets: unknown[]; recurrences: unknown[];
   invoices: unknown[]; transactions: unknown[]; investments: unknown[];
+  /** ausente quando a API publicada ainda é a versão anterior */
+  bankAccounts?: unknown[];
   settings: unknown | null; periodLocks: unknown[]; locksError?: string;
 }
 
 async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
-  const [m, a, c, cb, rec, inv, tx, i, s, l] = await Promise.all([
+  const [m, a, c, cb, rec, inv, tx, i, b, s, l] = await Promise.all([
     supabase.from('wallet_members').select('wallet_id, user_id, role, profiles(id, name, email)').eq('wallet_id', wid),
     supabase.from('accounts').select('*').eq('wallet_id', wid).order('created_at'),
     supabase.from('categories').select('*').eq('wallet_id', wid).order('name'),
@@ -104,14 +116,15 @@ async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
     supabase.from('transactions').select('*, transaction_splits(*)').eq('wallet_id', wid)
       .order('date', { ascending: false }).order('created_at', { ascending: true }),
     supabase.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', wid).order('balance_cents', { ascending: false }),
+    supabase.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', wid),
     supabase.from('wallet_settings').select('*').eq('wallet_id', wid).maybeSingle(),
     supabase.from('period_locks').select('*').eq('wallet_id', wid),
   ]);
-  for (const res of [m, a, c, cb, rec, inv, tx, i]) if (res.error) throw res.error;
+  for (const res of [m, a, c, cb, rec, inv, tx, i, b]) if (res.error) throw res.error;
   return {
     members: m.data ?? [], accounts: a.data ?? [], categories: c.data ?? [], categoryBudgets: cb.data ?? [],
     recurrences: rec.data ?? [],
-    invoices: inv.data ?? [], transactions: tx.data ?? [], investments: i.data ?? [],
+    invoices: inv.data ?? [], transactions: tx.data ?? [], investments: i.data ?? [], bankAccounts: b.data ?? [],
     settings: s.data ?? null, periodLocks: l.data ?? [], locksError: l.error?.message,
   };
 }
@@ -218,7 +231,11 @@ interface FinanceApi {
   cashBalanceCents(uptoISO?: string): number;
   cardCommittedCents(cardId: UUID): number;
   cardAvailableCents(cardId: UUID): number;
+  /** null = o banco não informou o limite */
+  cardLimitCents(cardId: UUID): number | null;
   invoiceView(cardId: UUID, month: number, year: number): InvoiceView;
+  /** faturas que importam hoje, sem depender do mês escolhido */
+  cardNow(cardId: UUID): CardNow;
   monthTransactionsByDate(month: number, year: number): Transaction[];
   monthTransactionsByRef(month: number, year: number): Transaction[];
   monthSummary(month: number, year: number): MonthSummary;
@@ -346,7 +363,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     if (rows.locksError) console.warn('[finance] period_locks indisponível (rode a migration 2):', rows.locksError);
 
     setMembers(rows.members.map(mapMember));
-    setAccounts(rows.accounts.map(mapAccount));
+    setAccounts(core.attachBanks(rows.accounts.map(mapAccount), (rows.bankAccounts ?? []).map(mapBankRow)));
     setCategories(rows.categories.map(mapCategory));
     setCategoryBudgets(rows.categoryBudgets.map(mapCategoryBudget));
     setRecurrences(rows.recurrences.map(mapRecurrence));
@@ -724,7 +741,10 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
 
   const categoryName = useCallback((id?: UUID | null) => categories.find((c) => c.id === id)?.name ?? '—', [categories]);
   const memberName = useCallback((id?: UUID | null) => members.find((m) => m.userId === id)?.profile?.name ?? '—', [members]);
-  const accountName = useCallback((id?: UUID | null) => accounts.find((a) => a.id === id)?.name ?? '—', [accounts]);
+  const accountName = useCallback((id?: UUID | null) => {
+    const a = accounts.find((x) => x.id === id);
+    return a ? core.accountLabel(a) : '—';
+  }, [accounts]);
 
   const accountBalanceCents = useCallback(
     (accountId: UUID, uptoISO?: string) => core.accountBalanceCents(data, accountId, uptoISO), [data],
@@ -733,6 +753,8 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const cardCommittedCents = useCallback((cardId: UUID) => core.cardCommittedCents(data, cardId), [data]);
   const cardAvailableCents = useCallback((cardId: UUID) => core.cardAvailableCents(data, cardId), [data]);
 
+  const cardLimitCents = useCallback((cardId: UUID) => core.cardLimitCents(data, cardId), [data]);
+  const cardNow = useCallback((cardId: UUID) => core.cardNow(data, cardId), [data]);
   const invoiceView = useCallback(
     (cardId: UUID, month: number, year: number): InvoiceView => core.computeInvoiceView(data, cardId, month, year), [data],
   );
@@ -776,7 +798,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     setWallet, setSelectedMonth, reload,
     cards: cardsMemo, spendingAccounts: spendingAccountsMemo, activeCategories: activeCategoriesMemo,
     categoryName, memberName, accountName,
-    accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents,
+    accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents, cardNow,
     invoiceView, monthTransactionsByDate, monthTransactionsByRef, monthSummary, recurrenceOccurrences,
     projection, everydaySpend,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,

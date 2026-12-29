@@ -1,0 +1,53 @@
+/* Contas nas cores do banco e cartões dentro da carteira.
+   Só transform/opacity animam, pra ficar leve no celular. */
+.bank-tone { --bank: #5C4C45; --bank-ink: #fff; background: var(--bank); color: var(--bank-ink); }
+.bank-tone[data-bank='itau'] { --bank: #EC7000; --bank-ink: #241000; }
+.bank-tone[data-bank='nubank'] { --bank: #820AD1; }
+.bank-tone[data-bank='bradesco'] { --bank: #CC092F; }
+.bank-tone[data-bank='santander'] { --bank: #C80000; }
+.bank-tone[data-bank='bb'] { --bank: #FCE300; --bank-ink: #0A2D6E; }
+.bank-tone[data-bank='caixa'] { --bank: #005CA9; }
+.bank-tone[data-bank='inter'] { --bank: #FF7A00; --bank-ink: #2B1300; }
+.bank-tone[data-bank='c6'] { --bank: #242424; }
+
+.wallet { --peek: 64px; --ease: cubic-bezier(.22, .9, .24, 1); container-type: inline-size; scroll-margin-top: 12px; }
+.wallet-stack { position: relative; --w: calc(100cqw - 28px); --h: calc(var(--w) / 1.586); height: calc(var(--peek) * (var(--n) - 1) + var(--h) + 14px); }
+.wallet-back, .wallet-pocket { position: absolute; inset-inline: 0; bottom: 0; transition: transform .5s var(--ease), opacity .28s linear; }
+.wallet-back { top: calc(var(--peek) * min(1.5, var(--n) - .6)); background: #7E2516; border-radius: 22px 22px 30px 30px; }
+.wallet-pocket { height: calc(var(--h) - var(--peek) + 14px); z-index: 20; background: #C6432C; color: #fff; border-radius: 14px 14px 30px 30px; padding: 24px 26px; display: flex; flex-direction: column; justify-content: flex-end; box-shadow: 0 -3px 8px rgba(60, 10, 0, .28), 0 18px 28px -18px rgba(110, 30, 12, .7); }
+.wallet-pocket::before { content: ''; position: absolute; inset: 9px; border: 2px dashed #F0A08E; border-radius: 8px 8px 23px 23px; opacity: .75; pointer-events: none; }
+
+.bank-card { position: absolute; left: 14px; top: 0; width: var(--w); height: var(--h); z-index: calc(var(--i) + 1); border-radius: 16px; overflow: hidden; color: #fff; text-align: left; background: #3B2D27; transform: translateY(calc(var(--i) * var(--peek))); transition: transform .5s var(--ease), opacity .25s linear; box-shadow: 0 -2px 7px rgba(30, 10, 5, .28); -webkit-tap-highlight-color: transparent; }
+.bank-card:focus-visible { outline: 3px solid #2F8F8A; outline-offset: -3px; }
+.bank-card[data-look='itau-black'] { background: #17181C; }
+.bank-card[data-look='itau'] { background: #12295F; }
+.bank-card[data-look='nubank'] { background: #6A08AB; --art: #8420C4; }
+.bank-card[data-look='nubank-platinum'] { background: #9247CC; --art: #A766DA; }
+.bank-card[data-look='nubank-black'] { background: #2A1038; --art: #48205D; }
+.bank-card[data-look='bradesco'] { background: #CC092F; --art: #DE3552; }
+.bank-card[data-look='bradesco-black'] { background: #23090F; --art: #A3112B; }
+.bank-card-value { transition: opacity .2s; }
+.bank-card-sheen { position: absolute; inset: -20% auto -20% 0; width: 38%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .26), transparent); transform: translateX(-160%); pointer-events: none; }
+
+/* ao abrir o app os cartões saem do bolso em leque */
+.wallet-stack[data-intro] .bank-card { animation: wallet-fan .7s var(--ease) both; animation-delay: calc((var(--n) - 1 - var(--i)) * 55ms + 80ms); }
+@keyframes wallet-fan { from { transform: translateY(calc((var(--n) - 1) * var(--peek))); } }
+
+.wallet-stack[data-open] .bank-card { opacity: 0; transform: translateY(calc(var(--h) + 330px)); pointer-events: none; visibility: hidden; transition: transform .5s var(--ease), opacity .25s linear, visibility 0s .5s; }
+.wallet-stack[data-open] .bank-card[aria-expanded='true'] { opacity: 1; transform: none; pointer-events: auto; visibility: visible; z-index: 30; box-shadow: 0 16px 28px -16px rgba(30, 10, 5, .6); transition: transform .5s var(--ease); }
+.wallet-stack[data-open] [aria-expanded='true'] .bank-card-value { opacity: 0; }
+.wallet-stack[data-open] [aria-expanded='true'] .bank-card-sheen { transform: translateX(420%); transition: transform .9s .22s ease-out; }
+.wallet-stack[data-open] .wallet-back, .wallet-stack[data-open] .wallet-pocket { transform: translateY(300px); opacity: 0; pointer-events: none; }
+.wallet-panel { position: absolute; inset-inline: 14px; top: calc(var(--h) + 20px); animation: wallet-panel .42s .14s var(--ease) both; }
+@keyframes wallet-panel { from { opacity: 0; transform: translateY(18px); } }
+.wallet-bar { transform-origin: left; animation: wallet-bar .7s .3s var(--ease) both; }
+@keyframes wallet-bar { from { transform: scaleX(0); } }
+
+.bank-sheet[data-state='open'] { animation: bank-sheet-in .42s cubic-bezier(.22, .9, .24, 1); }
+.bank-sheet[data-state='closed'] { animation: bank-sheet-out .22s ease-in; }
+@keyframes bank-sheet-in { from { transform: translateY(100%); } }
+@keyframes bank-sheet-out { to { transform: translateY(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet *, .bank-sheet { animation: none !important; transition: none !important; }
+}

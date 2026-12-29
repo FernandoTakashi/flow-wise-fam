@@ -187,16 +187,20 @@ export async function markOccurrence(
   const dueISO = recurrenceDueISO(year, month, rec.day);
   const chargeISO = paidOnISO ?? dueISO;                            // dia da baixa
 
-  // conta ligada ao banco: a baixa não cria lançamento — liga o fixo ao que veio do banco
-  const managedSince = await bankManagedSince(db, account.id);
+  // conta ligada ao banco: a baixa não cria lançamento — liga o fixo ao que veio do banco.
+  // Zero é "não teve esse mês": não há o que procurar no extrato, só registra a ocorrência.
+  const managedSince = amountCents > 0 ? await bankManagedSince(db, account.id) : null;
   if (managedSince && dueISO >= managedSince && status === 'cleared') {
     await linkOccurrenceToImported(walletId, rec, month, year, account, dueISO, amountCents, shared, managedSince);
     return { created: false, onCard };
   }
 
   // âncora estável da ocorrência: recurrence_id + occ_month/occ_year
-  const existing = await db.from('transactions').select('id, status')
+  const existing = await db.from('transactions').select('id, status, source')
     .eq('recurrence_id', rec.id).eq('occ_month', month + 1).eq('occ_year', year).maybeSingle();
+  if (amountCents === 0 && existing.data?.source === 'import') {
+    throw new Error(`"${rec.description}" já está ligado a um lançamento do banco nesse mês. Desmarque antes de zerar.`);
+  }
   // nunca rebaixa uma ocorrência já paga para pendente
   const nextStatus: 'pending' | 'cleared' = existing.data?.status === 'cleared' ? 'cleared' : status;
 

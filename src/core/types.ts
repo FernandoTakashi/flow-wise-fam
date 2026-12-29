@@ -42,6 +42,8 @@ export interface InvoiceRow {
   dateISO: string;
   amountCents: number;
   type: 'variavel' | 'fixo' | 'previsto';
+  installmentNo?: number | null;
+  installmentOf?: number | null;
   projected: boolean;
 }
 
@@ -51,6 +53,29 @@ export interface InvoiceView {
   postedCents: number;      // o que já está lançado na fatura
   projectedCents: number;   // posted + fixos de cartão ainda não lançados
   rows: InvoiceRow[];
+  refMonth: number;         // 1-12
+  refYear: number;
+  closingISO: string;
+  dueISO: string;
+  /** situação de hoje: a próxima ainda não abriu, a vencida passou do vencimento sem pagar */
+  phase: InvoicePhase;
+  /** valor da fatura: o cobrado pelo banco quando ela já fechou, senão a soma das compras */
+  totalCents: number;
+  paidCents: number;
+  /** o que falta pagar */
+  dueCents: number;
+}
+
+export type InvoicePhase = 'upcoming' | 'open' | 'closed' | 'late' | 'paid';
+
+/** As faturas que importam hoje num cartão. */
+export interface CardNow {
+  /** fechada e ainda não paga */
+  toPay: InvoiceView | null;
+  /** a que está recebendo compras */
+  open: InvoiceView;
+  /** a que aparece no cartão: primeiro a que precisa ser paga */
+  main: InvoiceView;
 }
 
 export interface MemberSpend { memberId: UUID; totalCents: number }

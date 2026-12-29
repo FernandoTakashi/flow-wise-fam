@@ -40,11 +40,18 @@ export function cashBalanceCents(d: FinanceData, uptoISO?: string): number {
   return spendingAccounts(d).reduce((s, a) => s + accountBalance(a, d.transactions, uptoISO ?? d.today), 0);
 }
 
+/** Limite do cartão: o do banco; sem banco, o cadastrado. null = ninguém informou. */
+export function cardLimitCents(d: FinanceData, cardId: string): number | null {
+  const card = d.accounts.find((a) => a.id === cardId);
+  return card?.bank ? card.bank.limitCents : card?.creditLimitCents ?? null;
+}
+
 export function cardCommittedCents(d: FinanceData, cardId: string): number {
+  const bank = d.accounts.find((a) => a.id === cardId)?.bank;
+  if (bank?.limitCents != null && bank.availableCents != null) return bank.limitCents - bank.availableCents;
   return cardCommitted(cardId, d.transactions, d.invoices);
 }
 
 export function cardAvailableCents(d: FinanceData, cardId: string): number {
-  const card = d.accounts.find((a) => a.id === cardId);
-  return (card?.creditLimitCents ?? 0) - cardCommittedCents(d, cardId);
+  return (cardLimitCents(d, cardId) ?? 0) - cardCommittedCents(d, cardId);
 }

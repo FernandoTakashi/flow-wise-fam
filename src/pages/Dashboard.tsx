@@ -1,5 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Children, useMemo, useState, type ReactNode } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,17 +10,21 @@ import { PageHeader } from '@/components/PageHeader';
 import { OnboardingTip } from '@/components/OnboardingTip';
 import { useToast } from '@/hooks/use-toast';
 import { formatBRL } from '@/lib/money';
-import { MONTHS_PT, isoParts } from '@/lib/dates';
+import { MONTHS_PT, formatDayMonthShort, isoParts } from '@/lib/dates';
 import { cn, SHEET_DIALOG_CLASS } from '@/lib/utils';
-import { CreditCard, Repeat, TrendingUp, Lock } from 'lucide-react';
+import { Repeat, TrendingUp, Lock } from 'lucide-react';
+import { accountLabel, bankKey } from '@/core';
+import { AccountTiles } from '@/components/bank/AccountTiles';
+import { BankLogo } from '@/components/bank/BankLogo';
+import { CardWallet } from '@/components/bank/CardWallet';
+import { phaseLong } from '@/components/bank/phase';
 import type { OccurrenceView } from '@/contexts/FinanceContext';
 
 export default function Dashboard() {
   const {
     loading, selectedMonth, today, monthSummary, cards, invoiceView, recurrenceOccurrences,
     spendingAccounts, members, memberName, userId, isPeriodLocked, spendByMember, jointSpendCents, unassignedSpendCents,
-    payCardInvoice, markRecurrenceOccurrence,
-    accountBalanceCents, cardAvailableCents,
+    markRecurrenceOccurrence,
   } = useFinance();
   const { toast } = useToast();
   const { month, year } = selectedMonth;
@@ -45,8 +48,12 @@ export default function Dashboard() {
   );
   const pendingIncomes = useMemo(() => pending.filter((o) => o.recurrence.kind === 'income'), [pending]);
   const openInvoices = useMemo(
-    () => cards.map((c) => ({ card: c, view: invoiceView(c.id, month, year) }))
-      .filter((x) => x.view.status !== 'paid' && (x.view.postedCents > 0 || x.view.projectedCents > 0)),
+    () => cards.map((card) => {
+      const view = invoiceView(card.id, month, year);
+      // mesmo critério do resumo: o que falta pagar + os fixos que ainda vão cair no cartão
+      const fixedCents = view.projectedCents - view.postedCents;
+      return { card, view, fixedCents, leftCents: view.dueCents + fixedCents };
+    }).filter((x) => x.leftCents > 0),
     [cards, invoiceView, month, year],
   );
   const ranking = useMemo(() => {
@@ -62,7 +69,7 @@ export default function Dashboard() {
   const rankTop = Math.max(0, ...ranking.map((r) => r.totalCents));
 
   const aPagarTotal = pendingExpenses.reduce((s, o) => s + o.amountCents, 0)
-    + openInvoices.reduce((s, x) => s + x.view.postedCents, 0);
+    + openInvoices.reduce((s, x) => s + x.leftCents, 0);
   const aReceberTotal = pendingIncomes.reduce((s, o) => s + o.amountCents, 0);
 
   // O hero só faz sentido como "projeção" no mês corrente (saldo de hoje + o que
@@ -71,13 +78,13 @@ export default function Dashboard() {
   const resultExpected = summary.pendingIncomeCents - summary.pendingExpenseCents;
   const hero = rel === 'current'
     ? {
-      label: 'Projeção fim do mês',
+      label: `${MONTHS_PT[month]} fecha em`,
       value: summary.projectedBalanceCents,
       note: `Saldo em caixa depois de quitar tudo o que tem competência em ${mesLower}.`,
       stats: [
-        { label: 'Saldo em caixa', value: summary.cashBalanceCents, hint: 'hoje, regime de caixa', cls: undefined as string | undefined },
-        { label: 'A receber', value: summary.pendingIncomeCents, hint: 'entradas previstas', cls: 'text-pos' },
-        { label: 'A pagar', value: summary.pendingExpenseCents, hint: 'fixos + faturas + previstos', cls: 'text-neg' },
+        { label: 'Saldo em caixa', value: summary.cashBalanceCents },
+        { label: 'A receber', value: summary.pendingIncomeCents },
+        { label: 'A pagar', value: summary.pendingExpenseCents },
       ],
     }
     : rel === 'past'
@@ -86,9 +93,9 @@ export default function Dashboard() {
         value: resultRealized,
         note: `Entradas menos saídas realizadas com competência em ${mesLower}.`,
         stats: [
-          { label: 'Entradas', value: summary.incomeRealizedCents, hint: 'realizadas', cls: 'text-pos' },
-          { label: 'Saídas', value: summary.expenseRealizedCents, hint: 'realizadas', cls: 'text-neg' },
-          { label: 'Resultado', value: resultRealized, hint: 'entradas − saídas', cls: resultRealized >= 0 ? 'text-pos' : 'text-neg' },
+          { label: 'Entradas', value: summary.incomeRealizedCents },
+          { label: 'Saídas', value: summary.expenseRealizedCents },
+          { label: 'Resultado', value: resultRealized },
         ],
       }
       : {
@@ -96,16 +103,12 @@ export default function Dashboard() {
         value: resultExpected,
         note: `Entradas menos saídas previstas para ${mesLower} (regime de competência).`,
         stats: [
-          { label: 'A receber', value: summary.pendingIncomeCents, hint: 'entradas previstas', cls: 'text-pos' },
-          { label: 'A pagar', value: summary.pendingExpenseCents, hint: 'fixos + faturas + previstos', cls: 'text-neg' },
-          { label: 'Resultado', value: resultExpected, hint: 'previsto', cls: resultExpected >= 0 ? 'text-pos' : 'text-neg' },
+          { label: 'A receber', value: summary.pendingIncomeCents },
+          { label: 'A pagar', value: summary.pendingExpenseCents },
+          { label: 'Resultado', value: resultExpected },
         ],
       };
 
-  const [payCard, setPayCard] = useState<{ cardId: string; total: number } | null>(null);
-  const [payFrom, setPayFrom] = useState('');
-  const [payer, setPayer] = useState(userId ?? '');
-  const [realAmountCents, setRealAmountCents] = useState<number | null>(null);
   const [fixo, setFixo] = useState<OccurrenceView | null>(null);
   const [fixoAmount, setFixoAmount] = useState(0);
   const [fixoPayer, setFixoPayer] = useState(userId ?? '');
@@ -115,19 +118,6 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false);
 
   if (loading) return <DashboardSkeleton />;
-
-  const confirmPayCard = async () => {
-    if (busy) return;
-    if (!payCard || !payFrom) { toast({ title: 'Escolha a conta de origem', variant: 'destructive' }); return; }
-    setBusy(true);
-    try {
-      await payCardInvoice(payCard.cardId, month, year, payFrom, today, payer || null, realAmountCents);
-      toast({ title: 'Fatura paga', description: 'Saldo atualizado.' });
-      setPayCard(null);
-    } catch (err) {
-      toast({ title: 'Erro', description: (err as Error).message, variant: 'destructive' });
-    } finally { setBusy(false); }
-  };
 
   const confirmFixo = async () => {
     if (busy) return;
@@ -152,210 +142,114 @@ export default function Dashboard() {
     setFixoAccount(recAcc?.id ?? spendingAccounts[0]?.id ?? '');
   };
 
-  const occMeta = (o: OccurrenceView, income: boolean) => {
-    const bits: string[] = [o.recurrence.day <= 0 ? 'vence no último dia' : `vence dia ${o.recurrence.day}`];
-    if (o.onCard) bits.push('no cartão');
-    if (o.status === 'pending') bits.push('conta chegou');
-    if (o.recurrence.shared) bits.push('em conjunto');
-    if (!income && o.recurrence.autopay) bits.push('débito automático');
-    return `Fixo · ${bits.join(' · ')}`;
+  const occMeta = (o: OccurrenceView, late: boolean) => {
+    const day = formatDayMonthShort(o.dueDateISO);
+    const what = o.recurrence.kind === 'income' ? (late ? 'era pra entrar' : 'entra') : (late ? 'venceu' : 'vence');
+    const extra = o.status === 'pending' ? ', conta já chegou' : o.recurrence.autopay ? ', débito automático' : '';
+    return `${what} ${day}${extra}`;
   };
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Dashboard" subtitle={`Competência de ${MONTHS_PT[month]} de ${year}`} extra={locked ? <LockPill /> : undefined} />
+      <PageHeader title="Início" subtitle={`Competência de ${MONTHS_PT[month]} de ${year}`} extra={locked ? <LockPill /> : undefined} />
 
-      <OnboardingTip pageKey="dashboard" title="Este é o resumo do mês por competência">
-        O saldo grande é o de hoje; o resto da tela olha pro mês selecionado acima — o que já entrou/saiu e o que ainda falta pagar ou receber, mesmo que a data caia em outro mês.
+      <OnboardingTip pageKey="dashboard" title="Toque em uma conta ou em um cartão">
+        Contas e cartões mostram sempre a situação de hoje, direto do banco. As listas de baixo seguem o mês escolhido lá em cima.
       </OnboardingTip>
 
-      {/* HERO */}
-      <div className="flex flex-col gap-6 rounded-[18px] bg-ink px-[26px] py-6 text-on-ink sm:flex-row sm:items-end sm:justify-between sm:gap-8">
-        <div className="min-w-0">
-          <div className="text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[#A9968C]">{hero.label}</div>
-          <div className="font-display text-[44px] font-bold leading-none tracking-[-0.03em] tabular-nums text-on-ink sm:text-[52px]">
-            {formatBRL(hero.value)}
-          </div>
-          <div className="mt-2 max-w-md text-[13.5px] leading-snug text-[#BCA79C]">
-            {hero.note}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-x-8 gap-y-4 pb-1.5 sm:flex-nowrap">
-          {hero.stats.map((s) => (
-            <HeroStat key={s.label} label={s.label} value={formatBRL(s.value)} hint={s.hint} valueClass={s.cls} />
-          ))}
-        </div>
-      </div>
+      <div className="grid gap-x-14 gap-y-9 pt-2 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[auto_1fr]">
+        <AccountTiles />
+        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><CardWallet /></div>
 
-      {/* GRID */}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <ListCard
-          title="A pagar"
-          sub={`Fixos e faturas de ${mesLower} · ${formatBRL(aPagarTotal)}`}
-          link={{ to: '/fixos', label: 'Ver gastos fixos' }}
-        >
-          {pendingExpenses.length === 0 && openInvoices.length === 0 && <EmptyRow text="Nada em aberto." />}
-          {pendingExpenses.map((o) => {
-            const late = o.dueDateISO < today;
-            const changed = o.amountCents !== o.estimatedCents;
-            return (
+        <div className="space-y-9">
+          <ListSection title={rel === 'past' ? 'Ficou sem pagar' : 'Falta pagar'} total={aPagarTotal} empty="Nada em aberto.">
+            {openInvoices.map(({ card, view, fixedCents, leftCents }) => (
               <PendRow
-                key={o.recurrence.id}
-                icon={<Repeat className="h-[18px] w-[18px]" />}
-                tileClass={late ? 'bg-[#FBE9E4] text-[#C8452F]' : 'bg-[#F4EDE7] text-[#8A6A57]'}
-                name={o.recurrence.description}
-                meta={`${occMeta(o, false)}${late ? ' · em atraso' : ''}`}
-                value={formatBRL(o.amountCents)}
-                valueSub={changed ? `previsto ${formatBRL(o.estimatedCents)}` : undefined}
-                button={{ label: o.onCard ? 'Lançar' : 'Paguei', onClick: () => openFixo(o), disabled: locked }}
-              />
-            );
-          })}
-          {openInvoices.map(({ card, view }) => (
-            <PendRow
-              key={card.id}
-              icon={<CreditCard className="h-[18px] w-[18px]" />}
-              tileClass="bg-[#E7F2F1] text-[#2F8F8A]"
-              name={`Fatura ${card.name}`}
-              meta={`${view.status === 'closed' ? 'Fechada' : 'Aberta'} · fecha dia ${card.closingDay ?? '—'} · vence dia ${card.dueDay ?? '—'}`}
-              value={formatBRL(view.postedCents)}
-              valueSub={view.projectedCents > view.postedCents ? `prev. ${formatBRL(view.projectedCents)}` : undefined}
-              button={{
-                label: 'Pagar',
-                disabled: locked,
-                onClick: () => {
-                  setPayCard({ cardId: card.id, total: view.postedCents }); setPayFrom(spendingAccounts[0]?.id ?? ''); setPayer(userId ?? '');
-                  setRealAmountCents(null);
-                },
-              }}
-            />
-          ))}
-        </ListCard>
-
-        <div className="space-y-4">
-          <ListCard title="A receber" sub={`Entradas previstas para ${mesLower} · ${formatBRL(aReceberTotal)}`}>
-            {pendingIncomes.length === 0 && <EmptyRow text="Nada previsto." />}
-            {pendingIncomes.map((o) => (
-              <PendRow
-                key={o.recurrence.id}
-                icon={<TrendingUp className="h-[18px] w-[18px]" />}
-                tileClass="bg-[#E8F5EE] text-[#2A8F63]"
-                name={o.recurrence.description}
-                meta={occMeta(o, true).replace('vence', 'recebe')}
-                value={formatBRL(o.amountCents)}
-                valueClass="text-[#1F7A52]"
-                button={{ label: 'Recebi', onClick: () => openFixo(o), disabled: locked, tone: 'green' }}
+                key={card.id}
+                icon={<BankLogo bank={bankKey(card)} />}
+                bank={bankKey(card)}
+                name={`Fatura ${accountLabel(card)}`}
+                meta={phaseLong(view)}
+                late={view.phase === 'late'}
+                value={formatBRL(leftCents)}
+                valueSub={fixedCents > 0 ? `com ${formatBRL(fixedCents)} de fixos` : undefined}
               />
             ))}
-          </ListCard>
+            {pendingExpenses.map((o) => {
+              const late = o.dueDateISO < today;
+              return (
+                <PendRow
+                  key={o.recurrence.id}
+                  icon={<Repeat className="h-5 w-5" />}
+                  name={o.recurrence.description}
+                  meta={occMeta(o, late)}
+                  late={late}
+                  value={formatBRL(o.amountCents)}
+                  valueSub={o.amountCents !== o.estimatedCents ? `previsto ${formatBRL(o.estimatedCents)}` : undefined}
+                  button={{ label: 'Paguei', onClick: () => openFixo(o), disabled: locked }}
+                />
+              );
+            })}
+          </ListSection>
 
-          {(spendingAccounts.length > 0 || cards.length > 0) && (
-            <div className="overflow-hidden rounded-[18px] border border-border bg-card">
-              <div className="flex items-baseline justify-between px-[22px] pb-3 pt-[18px]">
-                <div>
-                  <div className="font-display text-[15.5px] font-bold text-foreground">Contas</div>
-                  <div className="text-[12px] text-muted-foreground">Saldo de hoje</div>
-                </div>
-                <span className="text-[15px] font-bold tabular-nums text-foreground">
-                  {formatBRL(spendingAccounts.reduce((s, a) => s + accountBalanceCents(a.id), 0))}
-                </span>
-              </div>
-              <div className="border-t border-[#F1E8E1]">
-                {spendingAccounts.map((a) => (
-                  <div key={a.id} className="flex items-center justify-between px-[22px] py-2.5 text-[13px]">
-                    <span className="truncate text-foreground">{a.name}</span>
-                    <span className={cn('shrink-0 tabular-nums font-semibold',
-                      accountBalanceCents(a.id) < 0 ? 'text-[#C8452F]' : 'text-foreground')}>
-                      {formatBRL(accountBalanceCents(a.id))}
-                    </span>
-                  </div>
-                ))}
-                {cards.map((c) => (
-                  <div key={c.id} className="flex items-center justify-between px-[22px] py-2.5 text-[13px]">
-                    <span className="truncate text-muted-foreground">{c.name} <span className="text-[11px]">· cartão</span></span>
-                    <span className="shrink-0 text-right tabular-nums text-muted-foreground">
-                      {formatBRL(invoiceView(c.id, month, year).postedCents)} nesta fatura
-                      {c.creditLimitCents != null && (
-                        <span className="text-[11px]"> · {formatBRL(cardAvailableCents(c.id))} livre</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {(pendingIncomes.length > 0 || rel !== 'past') && (
+            <ListSection title="Falta receber" total={aReceberTotal} empty="Nada previsto.">
+              {pendingIncomes.map((o) => (
+                <PendRow
+                  key={o.recurrence.id}
+                  icon={<TrendingUp className="h-5 w-5" />}
+                  name={o.recurrence.description}
+                  meta={occMeta(o, o.dueDateISO < today)}
+                  late={o.dueDateISO < today}
+                  value={formatBRL(o.amountCents)}
+                  button={{ label: 'Recebi', onClick: () => openFixo(o), disabled: locked }}
+                />
+              ))}
+            </ListSection>
           )}
 
-          {ranking.length > 0 && (
-            <div className="overflow-hidden rounded-[18px] border border-border bg-card">
-              <div className="px-[22px] pb-3 pt-[18px]">
-                <div className="font-display text-[15.5px] font-bold text-foreground">Quem gastou mais</div>
-                <div className="text-[12px] text-muted-foreground">Despesas de {mesLower} · cartão pelo mês da fatura</div>
-              </div>
+          <section>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className={SECTION_TITLE}>{hero.label}</h2>
+              <span className={cn(SECTION_TITLE, 'shrink-0 tabular-nums', hero.value < 0 && 'text-[#B3321C]')}>{formatBRL(hero.value)}</span>
+            </div>
+            <p className="mt-1 text-[14px] text-muted-foreground">{hero.note}</p>
+            <dl className="mt-2">
+              {hero.stats.map((s) => (
+                <div key={s.label} className="flex justify-between border-b border-border py-2.5 text-[15px]">
+                  <dt>{s.label}</dt><dd className="font-semibold tabular-nums">{formatBRL(s.value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
 
-              <div className="space-y-3 px-[22px] pb-4">
+          {ranking.length > 0 && (
+            <section>
+              <h2 className={SECTION_TITLE}>Quem gastou</h2>
+              <p className="mb-3 mt-1 text-[14px] text-muted-foreground">Despesas de {mesLower}, com o cartão no mês da fatura.</p>
+              <div className="space-y-3">
                 {ranking.map((r, i) => (
-                  <div key={r.key} className="space-y-1.5">
+                  <div key={r.key} className="space-y-1.5 text-[15px]">
                     <div className="flex justify-between">
-                      <span className="text-[13px] font-semibold text-foreground">{r.label}</span>
-                      <span className="text-[13px] tabular-nums text-muted-foreground">{formatBRL(r.totalCents)}</span>
+                      <span className="font-semibold">{r.label}</span>
+                      <span className="tabular-nums">{formatBRL(r.totalCents)}</span>
                     </div>
-                    <div className="h-[7px] overflow-hidden rounded-full bg-[#F1E8E1]">
-                      <div
-                        className={cn('h-full rounded-full', r.key === '__none__' ? 'bg-[#E2D7CF]' : i === 0 ? 'bg-[#221A17]' : 'bg-[#C6B4AA]')}
-                        style={{ width: `${rankTop > 0 ? Math.max(4, (r.totalCents / rankTop) * 100) : 0}%` }}
-                      />
+                    <div className="h-2 overflow-hidden rounded-full bg-[#E9DED6]">
+                      <div className={cn('h-full rounded-full', r.key === '__none__' ? 'bg-[#BBA99E]' : i === 0 ? 'bg-ink' : 'bg-[#8A756A]')}
+                        style={{ width: `${rankTop > 0 ? Math.min(100, Math.max(4, (r.totalCents / rankTop) * 100)) : 0}%` }} />
                     </div>
                   </div>
                 ))}
                 {ranking.some((r) => r.key === '__none__') && (
-                  <p className="text-[12px] text-muted-foreground">
+                  <p className="text-[14px] text-muted-foreground">
                     O banco não diz quem gastou. Se quiser separar, toque em “Quem?” no lançamento.
                   </p>
                 )}
               </div>
-            </div>
+            </section>
           )}
         </div>
       </div>
-
-      {/* Dialog pagar fatura */}
-      <Dialog open={!!payCard} onOpenChange={(o) => !o && setPayCard(null)}>
-        <DialogContent className={cn("sm:max-w-md", SHEET_DIALOG_CLASS)}>
-          <DialogHeader><DialogTitle>Pagar fatura</DialogTitle></DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="rounded-lg bg-muted/50 p-2 text-center text-sm">Lançado no app: <strong className="tabular-nums">{payCard && formatBRL(payCard.total)}</strong></div>
-
-            <div className="space-y-1.5">
-              <Label>Valor real da fatura</Label>
-              <MoneyInput valueCents={realAmountCents ?? payCard?.total ?? 0} onChangeCents={setRealAmountCents} />
-              {payCard && realAmountCents != null && realAmountCents !== payCard.total && (
-                <p className={cn('text-[12px] font-medium', realAmountCents > payCard.total ? 'text-red-600' : 'text-emerald-600')}>
-                  Diferença de {formatBRL(Math.abs(realAmountCents - payCard.total))} — vou lançar um "Ajuste de fatura" automático pra fechar certinho.
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label>Pagar com</Label>
-              <Select value={payFrom} onValueChange={setPayFrom}>
-                <SelectTrigger><SelectValue placeholder="Conta de origem" /></SelectTrigger>
-                <SelectContent>{spendingAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Quem pagou</Label>
-              <Select value={payer} onValueChange={setPayer}>
-                <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-                <SelectContent>{members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.profile?.name ?? '—'}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPayCard(null)} disabled={busy}>Cancelar</Button>
-            <Button onClick={confirmPayCard} disabled={busy}>{busy ? 'Confirmando…' : 'Confirmar'}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Dialog confirmar fixo */}
       <Dialog open={!!fixo} onOpenChange={(o) => !o && setFixo(null)}>
@@ -424,84 +318,53 @@ function LockPill() {
   );
 }
 
-function HeroStat({ label, value, hint, valueClass }: { label: string; value: string; hint: string; valueClass?: string }) {
-  return (
-    <div>
-      <div className="whitespace-nowrap text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#9C8A80]">{label}</div>
-      <div className={cn('text-[21px] font-bold tabular-nums text-on-ink', valueClass)}>{value}</div>
-      <div className="text-[11.5px] text-[#9C8A80]">{hint}</div>
-    </div>
-  );
-}
+const SECTION_TITLE = 'font-display text-[21px] font-bold leading-tight tracking-[-0.02em]';
 
-function ListCard({
-  title, sub, link, children,
-}: { title: string; sub: string; link?: { to: string; label: string }; children: ReactNode }) {
+function ListSection({ title, total, empty, children }: { title: string; total: number; empty: string; children: ReactNode }) {
+  const none = Children.count(children) === 0 || Children.toArray(children).length === 0;
   return (
-    <div className="overflow-hidden rounded-[18px] border border-border bg-card">
-      <div className="flex items-start justify-between gap-3 px-[22px] pb-3 pt-[18px]">
-        <div className="min-w-0">
-          <div className="font-display text-[15.5px] font-bold text-foreground">{title}</div>
-          <div className="truncate text-[12px] text-muted-foreground">{sub}</div>
-        </div>
-        {link && (
-          <Link to={link.to} className="shrink-0 whitespace-nowrap text-[12.5px] font-semibold text-accent">
-            {link.label}
-          </Link>
-        )}
+    <section>
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <h2 className={SECTION_TITLE}>{title}</h2>
+        <span className={cn(SECTION_TITLE, 'shrink-0 tabular-nums')}>{formatBRL(total)}</span>
       </div>
-      <div>{children}</div>
-    </div>
+      {none ? <p className="py-3 text-[15px] text-muted-foreground">{empty}</p> : children}
+    </section>
   );
 }
 
-function EmptyRow({ text }: { text: string }) {
-  return <p className="border-t border-[#F1E8E1] px-[22px] py-8 text-center text-sm text-muted-foreground">{text}</p>;
-}
-
-function PendRow({
-  icon, tileClass, name, meta, value, valueSub, valueClass, button,
-}: {
-  icon: ReactNode; tileClass: string; name: string; meta: string;
-  value: string; valueSub?: string; valueClass?: string;
-  button: { label: string; onClick: () => void; disabled?: boolean; tone?: 'green' };
+function PendRow({ icon, bank, name, meta, late, value, valueSub, button }: {
+  icon: ReactNode; bank?: string; name: string; meta: string; late?: boolean; value: string; valueSub?: string;
+  button?: { label: string; onClick: () => void; disabled?: boolean };
 }) {
   return (
-    <div className="flex items-center gap-[13px] border-t border-[#F1E8E1] px-[22px] py-[13px] transition-colors hover:bg-[#FDFAF8]">
-      <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]', tileClass)}>{icon}</div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[14px] font-semibold text-foreground">{name}</div>
-        <div className="truncate text-[11.5px] text-muted-foreground">{meta}</div>
+    <div className="flex items-center gap-3 border-b border-border py-3 text-[15px]">
+      <span data-bank={bank} className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', bank ? 'bank-tone p-[3px]' : 'bg-[#F1E7E0] text-[#6B4F42]')}>{icon}</span>
+      <div className="min-w-0 flex-1 leading-tight">
+        <div className="truncate font-semibold">{name}</div>
+        <div className={cn('text-[14px]', late ? 'font-medium text-[#B3321C]' : 'text-muted-foreground')}>{meta}</div>
       </div>
-      <div className="shrink-0 text-right">
-        <div className={cn('text-[14.5px] font-bold tabular-nums text-foreground', valueClass)}>{value}</div>
-        {valueSub && <div className="text-[11px] tabular-nums text-muted-foreground">{valueSub}</div>}
+      <div className="shrink-0 text-right leading-tight">
+        <div className="font-bold tabular-nums">{value}</div>
+        {valueSub && <div className="text-[13px] tabular-nums text-muted-foreground">{valueSub}</div>}
       </div>
-      <button
-        type="button"
-        onClick={button.onClick}
-        disabled={button.disabled}
-        className={cn(
-          'h-[31px] shrink-0 rounded-[9px] border border-[#E2D7CF] bg-card px-3 text-[12.5px] font-semibold text-[#5C4C45] transition-colors disabled:opacity-40',
-          button.tone === 'green'
-            ? 'hover:border-[#2A8F63] hover:text-[#1F7A52]'
-            : 'hover:border-primary hover:text-[#D24E36]',
-        )}
-      >
-        {button.label}
-      </button>
+      {button && (
+        <button type="button" onClick={button.onClick} disabled={button.disabled}
+          className="h-10 shrink-0 rounded-xl bg-[#EFE6DF] px-3.5 text-[14px] font-bold transition-transform active:scale-[.97] disabled:opacity-40">
+          {button.label}
+        </button>
+      )}
     </div>
   );
 }
 
 function DashboardSkeleton() {
   return (
-    <div className="space-y-4">
-      <div className="h-[150px] animate-pulse rounded-[18px] bg-muted" />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="h-72 animate-pulse rounded-[18px] bg-muted" />
-        <div className="h-72 animate-pulse rounded-[18px] bg-muted" />
+    <div className="grid gap-9 pt-2 lg:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="grid grid-cols-2 gap-2.5">
+        {[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-[20px] bg-muted" />)}
       </div>
+      <div className="h-[480px] animate-pulse rounded-[28px] bg-muted" />
     </div>
   );
 }

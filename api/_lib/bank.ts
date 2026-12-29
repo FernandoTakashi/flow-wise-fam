@@ -55,6 +55,8 @@ export async function syncConnection(db: SupabaseClient, conn: BankConnectionRow
     credit_limit_cents: pluggyCents(a.creditData?.creditLimit),
     available_cents: pluggyCents(a.creditData?.availableCreditLimit),
     due_date: a.creditData?.balanceDueDate ? a.creditData.balanceDueDate.slice(0, 10) : null,
+    card_brand: a.creditData?.brand ?? null,
+    card_level: a.creditData?.level ?? null,
     refreshed_at: now,
   }));
   const ups = await db.from('bank_accounts').upsert(rows, { onConflict: 'external_account_id' });

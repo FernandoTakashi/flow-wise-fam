@@ -16,14 +16,16 @@ export function monthSummary(d: FinanceData, month: number, year: number): Month
 
   let cardBillCents = 0;
   let cardOpenCents = 0;
+  let cardPaidCents = 0;
   let projectedCardCents = 0;
   for (const card of cards(d)) {
     const v = computeInvoiceView(d, card.id, month, year);
     cardBillCents += v.postedCents;
-    if (v.status !== 'paid') cardOpenCents += v.postedCents;
+    cardOpenCents += v.dueCents;
+    // o que já foi pago da fatura (inteira ou adiantado) conta como gasto realizado
+    cardPaidCents += v.postedCents - Math.min(v.dueCents, v.postedCents);
     projectedCardCents += v.projectedCents - v.postedCents;
   }
-  const cardPaidCents = cardBillCents - cardOpenCents;
 
   const occ = recurrenceOccurrences(d, month, year).filter((o) => o.status !== 'paid');
   const pendingIncomeCents = occ.filter((o) => o.recurrence.kind === 'income').reduce((s, o) => s + o.amountCents, 0);

@@ -10,7 +10,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { MoneyInput } from '@/components/MoneyInput';
 import { useToast } from '@/hooks/use-toast';
 import { PartyPopper, Wallet as WalletIcon, UserPlus, Send, Sparkles } from 'lucide-react';
 
@@ -34,7 +33,6 @@ export function OnboardingWizard() {
 
   const [walletName, setWalletName] = useState('');
   const [accName, setAccName] = useState('');
-  const [accBalance, setAccBalance] = useState(0);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteSkipped, setInviteSkipped] = useState(false);
 
@@ -43,7 +41,7 @@ export function OnboardingWizard() {
   // primeiro load de valores default quando a etapa é alcançada
   const onWalletStepEnter = () => {
     if (!walletName && wallet) setWalletName(wallet.name);
-    if (!accName && primaryAccount) { setAccName(primaryAccount.name); setAccBalance(primaryAccount.openingBalanceCents); }
+    if (!accName && primaryAccount) setAccName(primaryAccount.name);
   };
 
   const shouldShow = !loading && !!profile && !profile.onboarding?.wizardDone && !!wallet;
@@ -63,8 +61,8 @@ export function OnboardingWizard() {
       setBusy(true);
       try {
         if (wallet && walletName.trim() && walletName.trim() !== wallet.name) await renameWallet(wallet.id, walletName.trim());
-        if (primaryAccount && (accName.trim() !== primaryAccount.name || accBalance !== primaryAccount.openingBalanceCents)) {
-          await updateAccount(primaryAccount.id, { name: accName.trim() || primaryAccount.name, openingBalanceCents: accBalance });
+        if (primaryAccount && accName.trim() && accName.trim() !== primaryAccount.name) {
+          await updateAccount(primaryAccount.id, { name: accName.trim() });
         }
       } catch (err) {
         toast({ title: 'Não consegui salvar', description: (err as Error).message, variant: 'destructive' });
@@ -128,7 +126,7 @@ export function OnboardingWizard() {
                 <WalletIcon className="h-5 w-5" />
               </div>
               <DialogTitle>Sua carteira</DialogTitle>
-              <DialogDescription>Dê um nome à carteira e confirme o saldo da sua conta principal.</DialogDescription>
+              <DialogDescription>Dê um nome à carteira e à sua conta principal.</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1.5">
@@ -136,19 +134,13 @@ export function OnboardingWizard() {
                 <Input value={walletName} onChange={(e) => setWalletName(e.target.value)} placeholder="Minha Carteira" />
               </div>
               {primaryAccount && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label>Conta principal</Label>
-                    <Input value={accName} onChange={(e) => setAccName(e.target.value)} placeholder="Carteira" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Saldo atual</Label>
-                    <MoneyInput valueCents={accBalance} onChangeCents={setAccBalance} />
-                  </div>
+                <div className="space-y-1.5">
+                  <Label>Conta principal</Label>
+                  <Input value={accName} onChange={(e) => setAccName(e.target.value)} placeholder="Carteira" />
                 </div>
               )}
               <p className="text-[11.5px] text-muted-foreground">
-                Cartão de crédito e outras contas você adiciona depois, em Ajustes → Contas.
+                O saldo e os cartões chegam do banco: conecte em Ajustes → Integrações.
               </p>
             </div>
           </>

@@ -1,6 +1,6 @@
-import { dayOfMonthISO, recurrenceDueISO, resolveInvoiceRef } from '@/lib/dates';
+import { dayOfMonthISO, invoiceDates, isoParts, recurrenceDueISO, resolveInvoiceRef } from '@/lib/dates';
 import type { Recurrence, Transaction } from '@/types';
-import type { FinanceData, InvoiceRow, InvoiceView } from './types';
+import type { CardNow, FinanceData, InvoicePhase, InvoiceRow, InvoiceView } from './types';
 
 /** Fixos de cartão cuja competência cai nesta fatura e que ainda não viraram lançamento. */
 export function projectedCardFixos(
@@ -31,6 +31,15 @@ export function projectedCardFixos(
   return out;
 }
 
+/** Datas da fatura: as gravadas (o banco corrige) ou, sem fatura ainda, as do cadastro do cartão. */
+function datesOf(d: FinanceData, cardId: string, refMonth: number, refYear: number): { closingDate: string; dueDate: string } {
+  const inv = d.invoices.find((i) => i.accountId === cardId && i.refMonth === refMonth && i.refYear === refYear);
+  if (inv) return inv;
+  const card = d.accounts.find((a) => a.id === cardId);
+  const closing = card?.closingDay ?? 1;
+  return invoiceDates(refMonth, refYear, closing, card?.dueDay ?? closing);
+}
+
 export function computeInvoiceView(d: FinanceData, cardId: string, month: number, year: number): InvoiceView {
   const refMonth = month + 1;
   const invoice = d.invoices.find((i) => i.accountId === cardId && i.refMonth === refMonth && i.refYear === year) ?? null;
@@ -42,11 +51,25 @@ export function computeInvoiceView(d: FinanceData, cardId: string, month: number
       .map((t) => (t.kind === 'expense' ? t : { ...t, amountCents: -t.amountCents }))
     : [];
   const postedCents = posted.reduce((s, t) => s + t.amountCents, 0);
-  const projected = projectedCardFixos(d, cardId, month, year);
+  const { closingDate, dueDate } = datesOf(d, cardId, refMonth, year);
+  const [prevMonth, prevYear] = month === 0 ? [12, year - 1] : [refMonth - 1, year];
+  const prev = d.invoices.find((i) => i.accountId === cardId && i.refMonth === prevMonth && i.refYear === prevYear);
+  // o banco pode fechar antes da data prevista: aí a seguinte já está recebendo compras
+  const prevStillOpen = (!prev || prev.status === 'open') && d.today <= datesOf(d, cardId, prevMonth, prevYear).closingDate;
+  const totalCents = invoice?.bankTotalCents ?? postedCents;
+  const paidCents = invoice?.status === 'paid' ? totalCents : invoice?.bankPaidCents ?? 0;
+  const dueCents = Math.max(0, totalCents - paidCents);
+  const phase: InvoicePhase = invoice?.status === 'paid' ? 'paid'
+    : d.today > dueDate ? 'late'
+      : invoice?.status === 'closed' || d.today > closingDate ? 'closed'
+        : prevStillOpen ? 'upcoming' : 'open';
+  // fatura fechada não recebe mais nada: o fixo que não veio segue pendente só em Gastos fixos
+  const projected = phase === 'open' || phase === 'upcoming' ? projectedCardFixos(d, cardId, month, year) : [];
   const rows: InvoiceRow[] = [
     ...posted.map((t) => ({
       key: t.id, description: t.description || '—', dateISO: t.date, amountCents: t.amountCents,
       type: (t.recurrenceId ? 'fixo' : 'variavel') as InvoiceRow['type'], projected: false,
+      installmentNo: t.installmentNo, installmentOf: t.installmentOf,
     })),
     ...projected.map((p) => ({
       key: `proj:${p.recurrence.id}`, description: p.recurrence.description, dateISO: p.dueISO,
@@ -55,11 +78,31 @@ export function computeInvoiceView(d: FinanceData, cardId: string, month: number
   ].sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
   return {
     invoice,
-    status: invoice?.status ?? 'open',
+    status: phase === 'paid' ? 'paid' : phase === 'open' || phase === 'upcoming' ? 'open' : 'closed',
+    refMonth,
+    refYear: year,
+    closingISO: closingDate,
+    dueISO: dueDate,
+    phase,
+    totalCents,
+    paidCents,
+    dueCents,
     postedCents,
     projectedCents: postedCents + projected.reduce((s, p) => s + p.amountCents, 0),
     rows,
   };
+}
+
+/** O que mostrar de um cartão hoje, sem depender do mês escolhido na tela. */
+export function cardNow(d: FinanceData, cardId: string): CardNow {
+  const { y, m } = isoParts(d.today);
+  const views = [-2, -1, 0, 1, 2].map((o) => {
+    const dt = new Date(y, m + o, 1);
+    return computeInvoiceView(d, cardId, dt.getMonth(), dt.getFullYear());
+  });
+  const open = views.find((v) => v.phase === 'open') ?? views[views.length - 1];
+  const toPay = views.find((v) => (v.phase === 'closed' || v.phase === 'late') && v.dueCents > 0) ?? null;
+  return { toPay, open, main: toPay ?? open };
 }
 
 /** Estorno/crédito no cartão vindo do banco (Open Finance) — abate o total da fatura. */

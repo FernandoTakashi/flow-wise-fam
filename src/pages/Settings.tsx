@@ -4,7 +4,6 @@ import { useFinance } from '@/contexts/FinanceContext';
 import { supabase } from '@/lib/supabase';
 import { mapAuthError } from '@/lib/authErrors';
 import { PageHeader, EmptyState } from '@/components/PageHeader';
-import { MoneyInput } from '@/components/MoneyInput';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TelegramIntegration } from '@/components/TelegramIntegration';
 import { BankConnections } from '@/components/BankConnections';
@@ -209,7 +208,6 @@ function AccountsTab() {
   const { toast } = useToast();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'cash' | 'checking'>('checking');
-  const [opening, setOpening] = useState(0);
   const [busy, setBusy] = useState(false);
   const nonCard = accounts.filter((a) => a.kind !== 'card');
 
@@ -217,8 +215,8 @@ function AccountsTab() {
     if (!name) return;
     setBusy(true);
     try {
-      await addAccount({ name, kind, openingBalanceCents: opening });
-      setName(''); setOpening(0);
+      await addAccount({ name, kind });
+      setName('');
       toast({ title: 'Conta criada' });
     } catch (err) { toast({ title: 'Erro', description: (err as Error).message, variant: 'destructive' }); }
     finally { setBusy(false); }
@@ -232,7 +230,7 @@ function AccountsTab() {
             <AccountRow key={a.id} account={a} balance={accountBalanceCents(a.id)}
               onSave={(patch) => updateAccount(a.id, patch)} onDelete={() => deleteAccount(a.id)} />
           ))}
-          <div className="grid grid-cols-1 gap-2 border-t pt-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2 border-t pt-3 sm:grid-cols-3">
             <Input placeholder="Nome" value={name} onChange={(e) => setName(e.target.value)} className="sm:col-span-2" />
             <Select value={kind} onValueChange={(v) => setKind(v as 'cash' | 'checking')}>
               <SelectTrigger><SelectValue /></SelectTrigger>
@@ -241,9 +239,6 @@ function AccountsTab() {
                 <SelectItem value="cash">Dinheiro</SelectItem>
               </SelectContent>
             </Select>
-            <div className="flex gap-2">
-              <MoneyInput valueCents={opening} onChangeCents={setOpening} placeholder="Saldo inicial" />
-            </div>
           </div>
           <Button onClick={add} disabled={busy || !name}><Plus className="mr-2 h-4 w-4" /> Adicionar conta</Button>
           <p className="text-[11px] text-muted-foreground">Cartões de crédito são gerenciados na aba Cartões.</p>
@@ -255,16 +250,15 @@ function AccountsTab() {
 
 function AccountRow({ account, balance, onSave, onDelete }: {
   account: Account; balance: number;
-  onSave: (patch: { name?: string; openingBalanceCents?: number }) => Promise<void>;
+  onSave: (patch: { name?: string }) => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
   const { toast } = useToast();
   const [edit, setEdit] = useState(false);
   const [name, setName] = useState(account.name);
-  const [opening, setOpening] = useState(account.openingBalanceCents);
 
   const save = async () => {
-    try { await onSave({ name, openingBalanceCents: opening }); setEdit(false); toast({ title: 'Conta atualizada' }); }
+    try { await onSave({ name }); setEdit(false); toast({ title: 'Conta atualizada' }); }
     catch (err) { toast({ title: 'Erro', description: (err as Error).message, variant: 'destructive' }); }
   };
 
@@ -272,7 +266,6 @@ function AccountRow({ account, balance, onSave, onDelete }: {
     return (
       <div className="flex flex-wrap items-center gap-2 rounded-md border p-3">
         <Input value={name} onChange={(e) => setName(e.target.value)} className="w-40" />
-        <div className="w-32"><MoneyInput valueCents={opening} onChangeCents={setOpening} /></div>
         <Button size="icon" className="h-8 w-8" onClick={save}><Check className="h-4 w-4" /></Button>
         <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEdit(false)}><X className="h-4 w-4" /></Button>
       </div>
@@ -282,7 +275,7 @@ function AccountRow({ account, balance, onSave, onDelete }: {
     <div className="flex items-center justify-between rounded-md border p-3 text-sm">
       <div>
         <div className="font-medium">{account.name} <span className="text-[11px] font-normal text-muted-foreground">· {account.kind === 'cash' ? 'dinheiro' : 'conta corrente'}</span></div>
-        <div className="text-[11px] text-muted-foreground">saldo atual {formatBRL(balance)} · inicial {formatBRL(account.openingBalanceCents)}</div>
+        <div className="text-[11px] text-muted-foreground">saldo atual {formatBRL(balance)}</div>
       </div>
       <div className="flex gap-1">
         <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEdit(true)}><Pencil className="h-3.5 w-3.5" /></Button>

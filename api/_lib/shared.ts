@@ -50,6 +50,18 @@ export const resolveInvoiceRef = (
   return { refMonth: month + 1, refYear: year };
 };
 
+/**
+ * A Pluggy informa o mês do VENCIMENTO da fatura; no app a fatura é identificada
+ * pelo mês do FECHAMENTO. Quando o cartão vence no mês seguinte ao fechamento
+ * (mesma regra de `invoiceDates`), a competência é o mês anterior ao informado.
+ */
+export function invoiceRefFromDueMonth(
+  dueMonth: number, dueYear: number, closingDay: number, dueDay: number,
+): { refMonth: number; refYear: number } {
+  if (dueDay > closingDay) return { refMonth: dueMonth, refYear: dueYear };
+  return dueMonth === 1 ? { refMonth: 12, refYear: dueYear - 1 } : { refMonth: dueMonth - 1, refYear: dueYear };
+}
+
 /** Datas de fechamento e vencimento de uma fatura (refMonth 1-12). */
 export const invoiceDates = (
   refMonth: number, refYear: number, closingDay: number, dueDay: number,
