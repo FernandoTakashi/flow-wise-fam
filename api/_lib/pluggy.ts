@@ -128,21 +128,45 @@ export interface PluggyTransaction {
   } | null;
 }
 
-/** Todos os lançamentos da conta desde `dateFrom` (yyyy-mm-dd), seguindo o cursor do /v2. */
-export async function listTransactions(creds: PluggyCreds, accountId: string, dateFrom: string): Promise<PluggyTransaction[]> {
-  const out: PluggyTransaction[] = [];
-  let path: string | null = `/v2/transactions?accountId=${encodeURIComponent(accountId)}&dateFrom=${dateFrom}`;
+/** Lista inteira de um endpoint /v2, seguindo o cursor. */
+async function listV2<T>(creds: PluggyCreds, base: string, query: string): Promise<T[]> {
+  const out: T[] = [];
+  let path: string | null = `${base}?${query}`;
   for (let page = 0; path && page < 50; page += 1) {
-    const r: { results?: PluggyTransaction[]; next?: string | null } = await get(creds, path);
+    const r: { results?: T[]; next?: string | null } = await get(creds, path);
     out.push(...(r.results ?? []));
     // `next` vem pronto (query string) — anexa ao caminho como veio
     if (!r.next) path = null;
     else if (r.next.startsWith('http')) path = new URL(r.next).pathname + new URL(r.next).search;
     else if (r.next.startsWith('/')) path = r.next;
-    else path = `/v2/transactions${r.next.startsWith('?') ? r.next : `?${r.next}`}`;
+    else path = `${base}${r.next.startsWith('?') ? r.next : `?${r.next}`}`;
   }
   return out;
 }
+
+/** Todos os lançamentos da conta desde `dateFrom` (yyyy-mm-dd). */
+export const listTransactions = (creds: PluggyCreds, accountId: string, dateFrom: string): Promise<PluggyTransaction[]> =>
+  listV2(creds, '/v2/transactions', `accountId=${encodeURIComponent(accountId)}&dateFrom=${dateFrom}`);
+
+export interface PluggyInvestment {
+  id: string;
+  name?: string | null;
+  type?: string | null;      // FIXED_INCOME | MUTUAL_FUND | EQUITY | ETF | COE | SECURITY | OTHER
+  subtype?: string | null;   // CDB, LCI…
+  issuer?: string | null;
+  /** saldo atual; aplicação resgatada continua na lista, com saldo zero */
+  balance?: number | null;
+  /** valor aplicado */
+  amountOriginal?: number | null;
+  rate?: number | null;      // 100 com rateType CDI = 100% do CDI
+  rateType?: string | null;
+  fixedAnnualRate?: number | null;
+  purchaseDate?: string | null;
+  dueDate?: string | null;
+}
+
+export const listInvestments = (creds: PluggyCreds, itemId: string): Promise<PluggyInvestment[]> =>
+  listV2(creds, '/v2/investments', `itemId=${encodeURIComponent(itemId)}`);
 
 /** Reais (float da Pluggy) → centavos inteiros. */
 export const pluggyCents = (v: number | null | undefined): number | null =>

@@ -35,6 +35,14 @@ const SUBSCRIPTION = /\b(ANTHROPIC|CLAUDE|OPENAI|CHATGPT|NETFLIX|SPOTIFY|HBO|DIS
 export const isOwnMoneyMove = (categoryId: string | null | undefined): boolean =>
   /^0[34]/.test(categoryId ?? '');
 
+/**
+ * Aplicação ou resgate no extrato da conta. Fica de fora o que não é decisão de
+ * guardar: aplicação automática (0301, o dinheiro segue disponível no saldo) e
+ * rendimento creditado (0306 ou pela descrição).
+ */
+export const isInvestMove = (categoryId: string | null | undefined, description: string): boolean =>
+  /^03(?!01|06)/.test(categoryId ?? '') && !/\b(RENTAB|REND|RENDIMENTOS?|JUROS|DIVIDENDOS?)\b/.test(normalizeDesc(description));
+
 /** Categoria da carteira pra um lançamento da Pluggy (null = carteira sem categoria equivalente). */
 export function autoCategory(
   pluggyCategoryId: string | null | undefined, description: string, kind: string, categories: CategoryRef[],

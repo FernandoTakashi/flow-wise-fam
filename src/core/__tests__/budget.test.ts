@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Category, CategoryBudget, Investment, Recurrence, Transaction } from '@/types';
+import type { Category, CategoryBudget, Recurrence, Transaction } from '@/types';
 import type { FinanceData } from '@/core';
 import { computeBudget, fixedIncomeCents, investedCents } from '@/core';
 
@@ -23,9 +23,6 @@ const tx = (o: Partial<Transaction>): Transaction => ({
   installmentGroup: null, installmentNo: null, installmentOf: null, transferPeerId: null, note: null,
   shared: false, createdBy: null, source: 'app', splits: [], ...o,
 });
-const inv = (o: Partial<Investment>): Investment => ({
-  id: 'i', walletId: 'w', memberId: null, description: 'CDB', amountCents: 0, yieldRateBps: 0, date: '2026-06-10', ...o,
-});
 
 const base = (o: Partial<FinanceData> = {}): FinanceData => ({
   transactions: [], accounts: [], categories: [], categoryBudgets: [], recurrences: [], invoices: [],
@@ -46,14 +43,24 @@ describe('fixedIncomeCents', () => {
 });
 
 describe('investedCents', () => {
-  it('soma só investimentos com data dentro do mês', () => {
+  const move = (o: Partial<Transaction>) => tx({ kind: 'transfer', investMove: true, ...o });
+
+  it('é o aplicado menos o resgatado no mês; outras transferências e o previsto não contam', () => {
     const d = base({
-      investments: [
-        inv({ id: 'i1', amountCents: 30000, date: '2026-06-05' }),
-        inv({ id: 'i2', amountCents: 20000, date: '2026-07-01' }),
+      transactions: [
+        move({ amountCents: 30000 }),
+        move({ amountCents: 10000, transferCredit: true }),
+        move({ amountCents: 20000, refMonth: 7 }),
+        move({ amountCents: 5000, status: 'pending' }),
+        tx({ kind: 'transfer', amountCents: 70000 }),
       ],
     });
-    expect(investedCents(d, 5, 2026)).toBe(30000);
+    expect(investedCents(d, 5, 2026)).toBe(20000);
+  });
+
+  it('aplicar e resgatar tudo no mesmo mês não é guardar', () => {
+    const d = base({ transactions: [move({ amountCents: 90000 }), move({ amountCents: 90100, transferCredit: true })] });
+    expect(investedCents(d, 5, 2026)).toBe(-100);
   });
 });
 

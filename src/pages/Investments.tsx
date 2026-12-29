@@ -1,178 +1,127 @@
-import { useMemo, useState } from 'react';
-import { useFinance, type NewInvestment } from '@/contexts/FinanceContext';
+import { useMemo } from 'react';
+import { useFinance } from '@/contexts/FinanceContext';
+import { investMoves, investmentRate, investmentTitle } from '@/core';
 import { PageHeader, EmptyState } from '@/components/PageHeader';
-import { MoneyInput } from '@/components/MoneyInput';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useToast } from '@/hooks/use-toast';
-import { formatBRL, formatPct, pctToBps, bpsToPct } from '@/lib/money';
-import { formatFullDate, todayISO } from '@/lib/dates';
+import { formatBRL } from '@/lib/money';
+import { formatDayMonth, formatFullDate, MONTHS_PT, spDateISO } from '@/lib/dates';
 import type { Investment } from '@/types';
-import { cn, SHEET_DIALOG_CLASS } from '@/lib/utils';
-import { Plus, Pencil, Trash2, PiggyBank, TrendingUp, Target } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { ArrowDownLeft, ArrowUpRight, PiggyBank } from 'lucide-react';
 
-interface FormState { description: string; amountCents: number; ratePct: string; memberId: string; dateISO: string; }
-const emptyForm = (): FormState => ({ description: '', amountCents: 0, ratePct: '', memberId: '', dateISO: todayISO() });
+const POS = 'text-[#1F7A52]';
+const NEG = 'text-[#C8452F]';
 
 export default function Investments() {
   const {
-    loading, investments, settings, members, memberName, userId,
-    totalInvestedCents, investmentMonthlyYieldCents,
-    addInvestment, updateInvestment, deleteInvestment,
+    loading, investments, transactions, selectedMonth, accountName, memberName, totalInvestedCents, budgetSummary,
   } = useFinance();
-  const { toast } = useToast();
+  const { month, year } = selectedMonth;
+  const mes = MONTHS_PT[month].toLowerCase();
 
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<FormState>(emptyForm());
-  const [editing, setEditing] = useState<Investment | null>(null);
-  const [busy, setBusy] = useState(false);
+  const moves = useMemo(() => investMoves({ transactions }, month, year), [transactions, month, year]);
 
-  const weightedRateBps = useMemo(() => {
-    const base = investments.reduce((s, i) => s + i.amountCents, 0);
-    if (base === 0) return 0;
-    const w = investments.reduce((s, i) => s + i.amountCents * i.yieldRateBps, 0);
-    return Math.round(w / base);
-  }, [investments]);
+  if (loading) return <div className="h-64 animate-pulse rounded-[18px] bg-muted" />;
 
-  if (loading) return <div className="h-64 animate-pulse rounded-lg bg-muted" />;
-
-  const reset = () => { setForm(emptyForm()); setEditing(null); setShowForm(false); };
-  const openEdit = (i: Investment) => {
-    setEditing(i);
-    setForm({
-      description: i.description, amountCents: i.amountCents,
-      ratePct: bpsToPct(i.yieldRateBps) ? String(bpsToPct(i.yieldRateBps)).replace('.', ',') : '',
-      memberId: i.memberId ?? '', dateISO: i.date,
-    });
-    setShowForm(true);
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.description || form.amountCents <= 0) {
-      toast({ title: 'Preencha descrição e valor', variant: 'destructive' });
-      return;
-    }
-    setBusy(true);
-    const payload: NewInvestment = {
-      description: form.description, amountCents: form.amountCents,
-      yieldRateBps: pctToBps(form.ratePct), dateISO: form.dateISO, memberId: form.memberId || null,
-    };
-    try {
-      if (editing) { await updateInvestment(editing.id, payload); toast({ title: 'Aplicação atualizada' }); }
-      else { await addInvestment(payload); toast({ title: 'Aplicação registrada' }); }
-      reset();
-    } catch (err) {
-      toast({ title: 'Erro', description: (err as Error).message, variant: 'destructive' });
-    } finally { setBusy(false); }
-  };
+  // rendimento só do que o banco informou quanto foi aplicado
+  const known = investments.filter((i) => i.appliedCents != null);
+  const gain = known.reduce((s, i) => s + i.balanceCents - i.appliedCents!, 0);
+  const { investedThisMonthCents: saved, poupancaTargetCents: target } = budgetSummary(month, year);
+  const refreshedAt = investments.map((i) => i.refreshedAt).sort()[0];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         title="Investimentos"
-        subtitle="Carteira de ativos e rendimento"
-        action={<Button onClick={() => { setEditing(null); setForm(emptyForm()); setShowForm(true); }}><Plus className="mr-2 h-4 w-4" /> Nova aplicação</Button>}
+        subtitle={`Direto dos bancos conectados${refreshedAt ? ` · lido em ${formatFullDate(spDateISO(new Date(refreshedAt)))}` : ''}`}
       />
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <Card className="border-l-4 border-l-primary bg-primary/5">
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs font-medium text-primary">Total acumulado</p>
-              <p className="text-2xl font-bold tabular-nums">{formatBRL(totalInvestedCents())}</p>
-              {(settings?.initialInvestmentCents ?? 0) > 0 && (
-                <p className="text-[11px] text-muted-foreground">inclui aporte inicial de {formatBRL(settings!.initialInvestmentCents)}</p>
-              )}
-            </div>
-            <PiggyBank className="h-8 w-8 text-primary/40" />
-          </CardContent>
-        </Card>
-        <Card><CardContent className="p-4">
-          <div className="mb-1 flex items-center gap-2 text-muted-foreground"><TrendingUp className="h-4 w-4" /><span className="text-xs font-medium">Rendimento / mês</span></div>
-          <p className="text-xl font-bold tabular-nums text-emerald-600">{formatBRL(investmentMonthlyYieldCents())}</p>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="mb-1 flex items-center gap-2 text-muted-foreground"><Target className="h-4 w-4" /><span className="text-xs font-medium">Rentabilidade média</span></div>
-          <p className="text-xl font-bold tabular-nums">{formatPct(weightedRateBps)} <span className="text-xs font-normal text-muted-foreground">a.m.</span></p>
-        </CardContent></Card>
+      <div className="grid gap-3.5 md:grid-cols-3">
+        <Tile dark label="Saldo hoje" value={formatBRL(totalInvestedCents())}
+          hint={investments.length === 0 ? 'nenhuma aplicação ativa'
+            : investments.length === 1 ? '1 aplicação ativa' : `${investments.length} aplicações ativas`} />
+        <Tile label="Rendeu até agora" value={known.length > 0 ? formatBRL(gain) : '—'}
+          valueClass={known.length > 0 ? (gain >= 0 ? POS : NEG) : undefined}
+          hint={known.length > 0 ? 'saldo menos o valor aplicado'
+            : investments.length > 0 ? 'o banco não informou o valor aplicado' : 'nada aplicado agora'} />
+        <Tile label={`Guardado em ${mes}`} value={formatBRL(saved)} valueClass={saved < 0 ? NEG : undefined}
+          hint={target > 0 ? `meta de 20%: ${formatBRL(target)}` : 'aplicado menos resgatado'} />
       </div>
 
       {investments.length === 0 ? (
-        <EmptyState icon={<PiggyBank className="h-10 w-10" />} title="Nenhuma aplicação registrada"
-          hint="Cadastre CDBs, fundos, ações — com a taxa mensal de cada um." />
+        <EmptyState icon={<PiggyBank className="h-10 w-10" />} title="Nenhuma aplicação ativa"
+          hint="Quando houver saldo aplicado em um banco conectado, ele aparece aqui sozinho." />
       ) : (
-        <div className="space-y-2">
-          {investments.map((i) => (
-            <Card key={i.id}>
-              <CardContent className="flex items-center justify-between gap-3 p-3">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">{i.description}</div>
-                  <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                    <span>{formatFullDate(i.date)}</span>
-                    {i.memberId && <><span>·</span><span>{memberName(i.memberId).split(' ')[0]}</span></>}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Badge variant="outline">{formatPct(i.yieldRateBps)} a.m.</Badge>
-                  <span className="text-sm font-bold tabular-nums text-primary">{formatBRL(i.amountCents)}</span>
-                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(i)}><Pencil className="h-3.5 w-3.5" /></Button>
-                  <ConfirmDialog
-                    title="Excluir aplicação?" confirmLabel="Excluir"
-                    onConfirm={() => deleteInvestment(i.id)}
-                    trigger={<Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <section className="overflow-hidden rounded-[18px] border border-border bg-card">
+          <h2 className="border-b border-border px-5 py-3.5 font-display text-[15.5px] font-bold text-foreground">Aplicações</h2>
+          <ul className="divide-y divide-border">
+            {investments.map((i) => <InvestmentRow key={i.id} i={i} owner={i.memberId ? memberName(i.memberId).split(' ')[0] : null} />)}
+          </ul>
+        </section>
       )}
 
-      <Dialog open={showForm} onOpenChange={(o) => (o ? setShowForm(true) : reset())}>
-        <DialogContent className={cn("sm:max-w-md", SHEET_DIALOG_CLASS)}>
-          <DialogHeader><DialogTitle>{editing ? 'Editar aplicação' : 'Nova aplicação'}</DialogTitle></DialogHeader>
-          <form onSubmit={submit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>Ativo / descrição</Label>
-              <Input value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="Ex: CDB Nubank, MXRF11" required />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Valor</Label>
-                <MoneyInput valueCents={form.amountCents} onChangeCents={(c) => setForm((f) => ({ ...f, amountCents: c }))} required />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Taxa (% a.m.)</Label>
-                <Input inputMode="decimal" value={form.ratePct} onChange={(e) => setForm((f) => ({ ...f, ratePct: e.target.value }))} placeholder="0,00" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Responsável</Label>
-                <Select value={form.memberId} onValueChange={(v) => setForm((f) => ({ ...f, memberId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Opcional" /></SelectTrigger>
-                  <SelectContent>{members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.profile?.name ?? '—'}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Data</Label>
-                <Input type="date" value={form.dateISO} onChange={(e) => setForm((f) => ({ ...f, dateISO: e.target.value }))} required />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={reset}>Cancelar</Button>
-              <Button type="submit" disabled={busy}>{busy ? 'Salvando…' : editing ? 'Salvar' : 'Registrar'}</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <section className="overflow-hidden rounded-[18px] border border-border bg-card">
+        <h2 className="border-b border-border px-5 py-3.5 font-display text-[15.5px] font-bold text-foreground">
+          Aplicações e resgates de {mes}
+        </h2>
+        {moves.length === 0 ? (
+          <p className="px-5 py-5 text-[13px] text-muted-foreground">Nada aplicado nem resgatado nesse mês.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {moves.map((t) => (
+              <li key={t.id} className="flex items-center gap-3 px-5 py-3">
+                {t.transferCredit
+                  ? <ArrowDownLeft className={cn('h-4 w-4 shrink-0', NEG)} aria-hidden />
+                  : <ArrowUpRight className={cn('h-4 w-4 shrink-0', POS)} aria-hidden />}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13.5px] font-semibold text-foreground">{t.description}</p>
+                  <p className="truncate text-[12px] text-muted-foreground">{formatDayMonth(t.date)} · {accountName(t.accountId)}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-[13.5px] font-bold tabular-nums text-foreground">{formatBRL(t.amountCents)}</p>
+                  <p className={cn('text-[12px]', t.transferCredit ? NEG : POS)}>{t.transferCredit ? 'resgatado' : 'aplicado'}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function InvestmentRow({ i, owner }: { i: Investment; owner: string | null }) {
+  const gain = i.appliedCents == null ? null : i.balanceCents - i.appliedCents;
+  const details = [
+    owner && `De ${owner}`,
+    investmentRate(i),
+    i.purchaseDate && `desde ${formatFullDate(i.purchaseDate)}`,
+    i.dueDate && `vence em ${formatFullDate(i.dueDate)}`,
+  ].filter(Boolean);
+  return (
+    <li className="flex items-start justify-between gap-4 px-5 py-3.5">
+      <div className="min-w-0">
+        <p className="text-[14px] font-semibold leading-snug text-foreground">{investmentTitle(i.name)}</p>
+        <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">{details.join(' · ')}</p>
+      </div>
+      <div className="shrink-0 text-right">
+        <p className="text-[15px] font-bold tabular-nums text-foreground">{formatBRL(i.balanceCents)}</p>
+        {i.appliedCents != null && gain != null && (
+          <>
+            <p className="text-[12px] tabular-nums text-muted-foreground">aplicado {formatBRL(i.appliedCents)}</p>
+            <p className={cn('text-[12px] tabular-nums', gain >= 0 ? POS : NEG)}>{gain >= 0 ? 'rendeu' : 'caiu'} {formatBRL(Math.abs(gain))}</p>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Tile({ label, value, hint, valueClass, dark }: { label: string; value: string; hint?: string; valueClass?: string; dark?: boolean }) {
+  return (
+    <div className={cn('rounded-2xl border px-[18px] py-4', dark ? 'border-ink bg-ink' : 'border-border bg-card')}>
+      <p className={cn('text-[11.5px] font-semibold', dark ? 'text-[#9C8A80]' : 'text-[#7E6E66]')}>{label}</p>
+      <p className={cn('text-[22px] font-bold tabular-nums', dark ? 'text-on-ink' : 'text-foreground', valueClass)}>{value}</p>
+      {hint && <p className={cn('text-[12px]', dark ? 'text-[#9C8A80]' : 'text-muted-foreground')}>{hint}</p>}
     </div>
   );
 }

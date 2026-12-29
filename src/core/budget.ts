@@ -5,9 +5,9 @@
 //  - Desejo = o que sobra depois de cobrir Necessidade e proteger a
 //    Poupança. É a variável de ajuste: aperta (ou zera) quando Necessidade
 //    passa de 50%, em vez de tirar da meta de Poupança.
-import { isInMonth } from '@/lib/dates';
 import { recurrenceOccurrences } from './recurrences';
 import { spendFilter } from './spending';
+import type { Transaction } from '@/types';
 import type { FinanceData, UUID } from './types';
 
 const AVG_MONTHS = 3;
@@ -40,7 +40,7 @@ export interface BudgetSummary {
   /** true quando Necessidade + Poupança(20%) já passa da renda fixa — Desejo foi zerado/apertado */
   desejoSqueezed: boolean;
   poupancaTargetCents: number;
-  /** soma dos Investimentos lançados no mês corrente */
+  /** aplicado menos resgatado no mês, pelo extrato (negativo = saiu mais do que entrou) */
   investedThisMonthCents: number;
   /** categorias de despesa sem grupo definido e sem recorrência (precisam de classificação manual) */
   unclassifiedCount: number;
@@ -54,11 +54,16 @@ export function fixedIncomeCents(d: FinanceData, month: number, year: number): n
     .reduce((s, o) => s + o.estimatedCents, 0);
 }
 
-/** Soma dos Investimentos com data dentro do mês — é o que conta como "guardado". */
+/** Aplicações e resgates do mês no extrato dos bancos, do mais recente pro mais antigo. */
+export function investMoves(d: Pick<FinanceData, 'transactions'>, month: number, year: number): Transaction[] {
+  return d.transactions
+    .filter((t) => t.investMove && t.status === 'cleared' && t.refMonth === month + 1 && t.refYear === year)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** O que conta como "guardado" no mês: aplicado menos resgatado. */
 export function investedCents(d: FinanceData, month: number, year: number): number {
-  return d.investments
-    .filter((i) => isInMonth(i.date, month, year))
-    .reduce((s, i) => s + i.amountCents, 0);
+  return investMoves(d, month, year).reduce((s, t) => s + (t.transferCredit ? -t.amountCents : t.amountCents), 0);
 }
 
 /** Soma das recorrências de saída ativas vinculadas à categoria — o valor contratado, não uma média de histórico. */

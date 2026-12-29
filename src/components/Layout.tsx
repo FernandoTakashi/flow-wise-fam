@@ -13,7 +13,7 @@ import {
   Menu as MenuIcon, X, LogOut, LayoutDashboard, ArrowLeftRight, Repeat, CreditCard,
 } from 'lucide-react';
 
-const MONTH_SCOPED_ROUTES = ['/', '/lancamentos', '/receitas', '/fixos', '/cartoes'];
+const MONTH_SCOPED_ROUTES = ['/', '/lancamentos', '/receitas', '/fixos', '/cartoes', '/investimentos'];
 
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Dashboard',

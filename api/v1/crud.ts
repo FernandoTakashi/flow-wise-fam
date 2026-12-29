@@ -1,5 +1,5 @@
 // POST/PATCH/DELETE /api/v1/crud   body: { resource, walletId, ... }
-// resource: 'transaction' | 'recurrence' | 'account' | 'category' | 'categoryBudget' | 'investment'
+// resource: 'transaction' | 'recurrence' | 'account' | 'category' | 'categoryBudget'
 //         | 'wallet' | 'member' | 'settings'
 //
 // Um único endpoint pro CRUD de todos os recursos da carteira — o plano
@@ -35,7 +35,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       case 'account': await account(req, res, db, walletId, body); return;
       case 'category': await category(req, res, db, walletId, body); return;
       case 'categoryBudget': await categoryBudget(req, res, db, walletId, body); return;
-      case 'investment': await investment(req, res, db, walletId, body); return;
       case 'wallet': await wallet(req, res, db, user.id, walletId, body); return;
       case 'member': await member(req, res, db, user.id, walletId, body); return;
       case 'settings': await settings(req, res, db, walletId, body); return;
@@ -240,44 +239,6 @@ async function categoryBudget(req: VercelRequest, res: VercelResponse, db: any, 
   res.status(405).json({ error: 'method_not_allowed' });
 }
 
-// --- investment --------------------------------------------------------
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function investment(req: VercelRequest, res: VercelResponse, db: any, walletId: string, body: Body) {
-  if (req.method === 'POST') {
-    if (!body.description || !body.amountCents || !body.dateISO) { res.status(400).json({ error: 'invalid_investment' }); return; }
-    const { error } = await db.from('investments').insert({
-      wallet_id: walletId, description: body.description, amount_cents: body.amountCents,
-      yield_rate_bps: body.yieldRateBps ?? 0, date: body.dateISO, member_id: body.memberId ?? null,
-    });
-    if (error) { res.status(400).json({ error: 'insert_failed', detail: error.message }); return; }
-    res.status(200).json({ ok: true });
-    return;
-  }
-  if (req.method === 'PATCH') {
-    if (!body.id) { res.status(400).json({ error: 'missing_id' }); return; }
-    if (!(await requireRowInWallet(db, res, 'investments', body.id, walletId))) return;
-    const row: Record<string, unknown> = {};
-    if (body.description !== undefined) row.description = body.description;
-    if (body.amountCents !== undefined) row.amount_cents = body.amountCents;
-    if (body.yieldRateBps !== undefined) row.yield_rate_bps = body.yieldRateBps;
-    if (body.dateISO !== undefined) row.date = body.dateISO;
-    if (body.memberId !== undefined) row.member_id = body.memberId;
-    const { error } = await db.from('investments').update(row).eq('id', body.id);
-    if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }
-    res.status(200).json({ ok: true });
-    return;
-  }
-  if (req.method === 'DELETE') {
-    if (!body.id) { res.status(400).json({ error: 'missing_id' }); return; }
-    if (!(await requireRowInWallet(db, res, 'investments', body.id, walletId))) return;
-    const { error } = await db.from('investments').delete().eq('id', body.id);
-    if (error) { res.status(400).json({ error: 'delete_failed', detail: error.message }); return; }
-    res.status(200).json({ ok: true });
-    return;
-  }
-  res.status(405).json({ error: 'method_not_allowed' });
-}
-
 // --- wallet (renomear/excluir; criar continua via RPC create_wallet) ---
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function wallet(req: VercelRequest, res: VercelResponse, db: any, userId: string, walletId: string, body: Body) {
@@ -349,7 +310,6 @@ async function member(req: VercelRequest, res: VercelResponse, db: any, userId: 
 async function settings(req: VercelRequest, res: VercelResponse, db: any, walletId: string, body: Body) {
   if (req.method !== 'PATCH') { res.status(405).json({ error: 'method_not_allowed' }); return; }
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (body.initialInvestmentCents !== undefined) row.initial_investment_cents = body.initialInvestmentCents;
   if (body.defaultYieldBps !== undefined) row.default_yield_bps = body.defaultYieldBps;
   const { error } = await db.from('wallet_settings').update(row).eq('wallet_id', walletId);
   if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }

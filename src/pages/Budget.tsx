@@ -74,7 +74,7 @@ export default function Budget() {
 
   const necessidadePct = b.fixedIncomeCents > 0 ? (b.necessidadeBudgetCents / b.fixedIncomeCents) * 100 : 0;
   const investidoPct = b.poupancaTargetCents > 0
-    ? Math.min((b.investedThisMonthCents / b.poupancaTargetCents) * 100, 100) : 0;
+    ? Math.min(Math.max((b.investedThisMonthCents / b.poupancaTargetCents) * 100, 0), 100) : 0;
 
   return (
     <div className="space-y-4">
@@ -142,7 +142,8 @@ export default function Budget() {
                 <div className="h-full rounded-full bg-[#1F7A52]" style={{ width: `${investidoPct}%` }} />
               </div>
               <div className="mt-1 text-[11.5px] text-muted-foreground">
-                Investido esse mês: <strong className="text-foreground">{formatBRL(b.investedThisMonthCents)}</strong>
+                {b.investedThisMonthCents < 0 ? 'Resgatado a mais do que aplicado: ' : 'Guardado esse mês: '}
+                <strong className="text-foreground">{formatBRL(Math.abs(b.investedThisMonthCents))}</strong>
               </div>
             </div>
           </div>

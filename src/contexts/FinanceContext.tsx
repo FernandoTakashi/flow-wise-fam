@@ -65,19 +65,21 @@ const mapTransaction = (r: any): Transaction => ({
   categoryId: r.category_id, memberId: r.member_id, cardInvoiceId: r.card_invoice_id, recurrenceId: r.recurrence_id,
   occMonth: r.occ_month ?? null, occYear: r.occ_year ?? null,
   installmentGroup: r.installment_group, installmentNo: r.installment_no, installmentOf: r.installment_of,
-  transferPeerId: r.transfer_peer_id, transferCredit: !!r.transfer_credit, budgetGroup: r.budget_group ?? null,
+  transferPeerId: r.transfer_peer_id, transferCredit: !!r.transfer_credit, investMove: !!r.invest_move, budgetGroup: r.budget_group ?? null,
   note: r.note, shared: !!r.shared, createdBy: r.created_by, source: r.source ?? 'app',
   splits: (r.transaction_splits ?? []).map((s: any) => ({
     id: s.id, transactionId: s.transaction_id, memberId: s.member_id, shareCents: Number(s.share_cents),
   })),
 });
 const mapInvestment = (r: any): Investment => ({
-  id: r.id, walletId: r.wallet_id, memberId: r.member_id, description: r.description,
-  amountCents: Number(r.amount_cents), yieldRateBps: Number(r.yield_rate_bps ?? 0), date: r.date,
+  id: r.id, walletId: r.wallet_id, memberId: r.bank_connections?.created_by ?? null, name: r.name, issuer: r.issuer,
+  balanceCents: Number(r.balance_cents), appliedCents: r.applied_cents == null ? null : Number(r.applied_cents),
+  rate: r.rate == null ? null : Number(r.rate), rateType: r.rate_type,
+  fixedAnnualRate: r.fixed_annual_rate == null ? null : Number(r.fixed_annual_rate),
+  purchaseDate: r.purchase_date, dueDate: r.due_date, refreshedAt: r.refreshed_at,
 });
 const mapSettings = (r: any): WalletSettings => ({
-  walletId: r.wallet_id, initialInvestmentCents: Number(r.initial_investment_cents ?? 0),
-  defaultYieldBps: Number(r.default_yield_bps ?? 0),
+  walletId: r.wallet_id, defaultYieldBps: Number(r.default_yield_bps ?? 0),
 });
 const mapLock = (r: any): PeriodLock => ({
   walletId: r.wallet_id, refMonth: r.ref_month, refYear: r.ref_year, lockedBy: r.locked_by, lockedAt: r.locked_at,
@@ -101,7 +103,7 @@ async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
     supabase.from('card_invoices').select('*').eq('wallet_id', wid),
     supabase.from('transactions').select('*, transaction_splits(*)').eq('wallet_id', wid)
       .order('date', { ascending: false }).order('created_at', { ascending: true }),
-    supabase.from('investments').select('*').eq('wallet_id', wid).order('date', { ascending: false }),
+    supabase.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', wid).order('balance_cents', { ascending: false }),
     supabase.from('wallet_settings').select('*').eq('wallet_id', wid).maybeSingle(),
     supabase.from('period_locks').select('*').eq('wallet_id', wid),
   ]);
@@ -177,10 +179,6 @@ export interface NewRecurrence {
   startDate: string; endDate?: string | null; autopay?: boolean; variableAmount?: boolean; shared?: boolean;
   installmentsTotal?: number | null; installmentsDone?: number;
 }
-export interface NewInvestment {
-  description: string; amountCents: number; yieldRateBps: number; dateISO: string; memberId?: UUID | null;
-}
-
 // Tipos de leitura vivem em `src/core`; re-exportados para quem importa
 // de '@/contexts/FinanceContext'.
 export type { OccurrenceView, InvoiceRow, InvoiceView, MemberSpend, MonthSummary } from '@/core';
@@ -233,7 +231,6 @@ interface FinanceApi {
   unassignedSpendCents(month: number, year: number): number;
   isPeriodLocked(month: number, year: number): boolean;
   totalInvestedCents(): number;
-  investmentMonthlyYieldCents(): number;
   budgetSummary(month: number, year: number): BudgetSummary;
 
   updateProfile(patch: { name: string }): Promise<void>;
@@ -274,11 +271,8 @@ interface FinanceApi {
   setRecurrenceOccurrenceAmount(recurrenceId: UUID, month: number, year: number, amountCents: number): Promise<void>;
   unmarkRecurrenceOccurrence(recurrenceId: UUID, month: number, year: number): Promise<void>;
 
-  addInvestment(i: NewInvestment): Promise<void>;
-  updateInvestment(id: UUID, patch: Partial<NewInvestment>): Promise<void>;
-  deleteInvestment(id: UUID): Promise<void>;
 
-  updateSettings(patch: Partial<{ initialInvestmentCents: number; defaultYieldBps: number }>): Promise<void>;
+  updateSettings(patch: Partial<{ defaultYieldBps: number }>): Promise<void>;
 
   lockPeriod(month: number, year: number): Promise<void>;
   unlockPeriod(month: number, year: number): Promise<void>;
@@ -366,7 +360,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
       const ins = await supabase.from('wallet_settings').insert({ wallet_id: wid }).select().single();
       s = ins.data;
     }
-    setSettings(s ? mapSettings(s) : { walletId: wid, initialInvestmentCents: 0, defaultYieldBps: 0 });
+    setSettings(s ? mapSettings(s) : { walletId: wid, defaultYieldBps: 0 });
   }, []);
 
   const syncServerClock = useCallback(async () => {
@@ -705,31 +699,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     await reload();
   };
 
-  // --- investimentos ------------------------------------
-  const addInvestment: FinanceApi['addInvestment'] = async (i) => {
-    const wid = requireWallet();
-    await apiFetch('/crud', {
-      method: 'POST',
-      body: JSON.stringify({
-        resource: 'investment', walletId: wid, description: i.description, amountCents: i.amountCents,
-        yieldRateBps: i.yieldRateBps, dateISO: i.dateISO, memberId: i.memberId ?? null,
-      }),
-    });
-    await reload();
-  };
-
-  const updateInvestment: FinanceApi['updateInvestment'] = async (id, patch) => {
-    const wid = requireWallet();
-    await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'investment', walletId: wid, id, ...patch }) });
-    await reload();
-  };
-
-  const deleteInvestment: FinanceApi['deleteInvestment'] = async (id) => {
-    const wid = requireWallet();
-    await apiFetch('/crud', { method: 'DELETE', body: JSON.stringify({ resource: 'investment', walletId: wid, id }) });
-    await reload();
-  };
-
   const updateSettings: FinanceApi['updateSettings'] = async (patch) => {
     const wid = requireWallet();
     await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'settings', walletId: wid, ...patch }) });
@@ -794,7 +763,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const projection = useCallback((horizon: number) => core.projection(data, horizon), [data]);
   const everydaySpend = useCallback(() => core.everydaySpend(data), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
-  const investmentMonthlyYieldCents = useCallback(() => core.investmentMonthlyYieldCents(data), [data]);
   const budgetSummary = useCallback(
     (month: number, year: number): BudgetSummary => core.computeBudget(data, month, year), [data],
   );
@@ -812,7 +780,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     invoiceView, monthTransactionsByDate, monthTransactionsByRef, monthSummary, recurrenceOccurrences,
     projection, everydaySpend,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
-    totalInvestedCents, investmentMonthlyYieldCents, budgetSummary,
+    totalInvestedCents, budgetSummary,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
     addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget,
@@ -820,7 +788,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,
     addRecurrence, updateRecurrence, deleteRecurrence,
     markRecurrenceOccurrence, setRecurrenceOccurrenceAmount, unmarkRecurrenceOccurrence,
-    addInvestment, updateInvestment, deleteInvestment,
     updateSettings, lockPeriod, unlockPeriod,
   };
 

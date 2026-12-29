@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getItem, listAccounts, pluggyCents } from './pluggy.js';
 import { credsForConnection } from './pluggyCreds.js';
+import { syncInvestments } from './bankInvestments.js';
 
 export interface BankConnectionRow {
   id: string;
@@ -34,6 +35,10 @@ export async function syncConnection(db: SupabaseClient, conn: BankConnectionRow
     updated_at: now,
   }).eq('id', conn.id);
   if (upd.error) throw upd.error;
+
+  // sem os investimentos o resto segue valendo: ficam os da última leitura
+  try { await syncInvestments(db, conn, creds); }
+  catch (e) { console.warn(`[bank] investimentos da conexão ${conn.id}:`, (e as Error).message); }
 
   if (accounts.length === 0) return;
   // upsert por external_account_id — preserva o vínculo (account_id) já feito

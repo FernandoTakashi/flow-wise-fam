@@ -62,7 +62,6 @@ function ProfileTab() {
   const { profile, settings, updateProfile, updateSettings } = useFinance();
   const { toast } = useToast();
   const [name, setName] = useState(profile?.name ?? '');
-  const [initialInv, setInitialInv] = useState(settings?.initialInvestmentCents ?? 0);
   const [yieldPct, setYieldPct] = useState(bpsToPct(settings?.defaultYieldBps ?? 0));
   const [busy, setBusy] = useState(false);
 
@@ -70,7 +69,7 @@ function ProfileTab() {
     setBusy(true);
     try {
       await updateProfile({ name });
-      await updateSettings({ initialInvestmentCents: initialInv, defaultYieldBps: pctToBps(yieldPct) });
+      await updateSettings({ defaultYieldBps: pctToBps(yieldPct) });
       toast({ title: 'Salvo' });
     } catch (err) {
       toast({ title: 'Erro', description: (err as Error).message, variant: 'destructive' });
@@ -87,16 +86,11 @@ function ProfileTab() {
         <Label>E-mail</Label>
         <Input value={profile?.email ?? ''} disabled />
       </div>
-      <div className="grid grid-cols-2 gap-3 border-t pt-4">
-        <div className="space-y-1.5">
-          <Label>Aporte inicial (investimentos)</Label>
-          <MoneyInput valueCents={initialInv} onChangeCents={setInitialInv} />
-        </div>
-        <div className="space-y-1.5">
-          <Label>Rendimento padrão (% a.m.)</Label>
-          <Input inputMode="decimal" value={String(yieldPct).replace('.', ',')}
-            onChange={(e) => setYieldPct(parseFloat(e.target.value.replace(',', '.')) || 0)} />
-        </div>
+      <div className="space-y-1.5 border-t pt-4">
+        <Label htmlFor="yield-pct">Rendimento estimado dos investimentos (% ao mês)</Label>
+        <Input id="yield-pct" className="sm:max-w-[160px]" inputMode="decimal" value={String(yieldPct).replace('.', ',')}
+          onChange={(e) => setYieldPct(parseFloat(e.target.value.replace(',', '.')) || 0)} />
+        <p className="text-xs text-muted-foreground">Opcional. Só a Projeção usa, para estimar os próximos meses.</p>
       </div>
       <Button onClick={save} disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</Button>
 

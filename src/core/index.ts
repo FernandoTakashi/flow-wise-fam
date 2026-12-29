@@ -18,8 +18,8 @@ export {
   spendByMember, jointSpendCents, unassignedSpendCents,
   whoOf, whoPatch, WHO_JOINT, WHO_NONE,
 } from './members';
-export { totalInvestedCents, investmentMonthlyYieldCents } from './investments';
+export { totalInvestedCents, investmentTitle, investmentRate } from './investments';
 export { isPeriodLocked } from './guards';
 export { monthTxByDate, monthTxByRef, monthTxForList, listMonthOf } from './transactions';
 export { spendFilter, cumulativeSpend } from './spending';
-export { computeBudget, fixedIncomeCents, investedCents } from './budget';
+export { computeBudget, fixedIncomeCents, investedCents, investMoves } from './budget';

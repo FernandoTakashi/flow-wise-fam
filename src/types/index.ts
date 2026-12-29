@@ -150,6 +150,8 @@ export interface Transaction {
   transferPeerId?: UUID | null;
   /** só relevante p/ kind='transfer': true = perna de destino (credita o saldo), false = origem (debita). */
   transferCredit?: boolean;
+  /** aplicação/resgate no extrato do banco: conta como guardado no mês */
+  investMove?: boolean;
   /** Orçamento 50/30/20: sobrescreve o grupo da categoria só pra este lançamento. null = usa o padrão da categoria. */
   budgetGroup?: BudgetGroup | null;
   note?: string | null;
@@ -164,17 +166,27 @@ export interface Transaction {
 export interface Investment {
   id: UUID;
   walletId: UUID;
+  /** quem conectou o banco */
   memberId?: UUID | null;
-  description: string;
-  amountCents: number;
-  /** pontos-base ao mês: 50 = 0,50% a.m. */
-  yieldRateBps: number;
-  date: string;
+  name: string;
+  issuer?: string | null;
+  /** saldo atual informado pelo banco */
+  balanceCents: number;
+  /** null = o banco não informou */
+  appliedCents: number | null;
+  /** ex.: 100 com rateType 'CDI' = 100% do CDI */
+  rate?: number | null;
+  rateType?: string | null;
+  /** % ao ano */
+  fixedAnnualRate?: number | null;
+  purchaseDate?: string | null;
+  dueDate?: string | null;
+  refreshedAt: string;
 }
 
 export interface WalletSettings {
   walletId: UUID;
-  initialInvestmentCents: number;
+  /** rendimento estimado ao mês, só pra Projeção: 50 = 0,50% a.m. */
   defaultYieldBps: number;
 }
 

@@ -67,10 +67,7 @@ export function projection(d: FinanceData, horizon: number): ProjectionRow[] {
   const spend = everydaySpend(d);
   const everyday = spend.cardCents + spend.accountCents;
 
-  const invBase = d.investments.reduce((s, i) => s + i.amountCents, 0);
-  const monthlyRate = invBase > 0
-    ? d.investments.reduce((s, i) => s + i.amountCents * (i.yieldRateBps / 10000), 0) / invBase
-    : 0;
+  const monthlyRate = (d.settings?.defaultYieldBps ?? 0) / 10000;
 
   let cash = cashBalanceCents(d);
   let invested = totalInvestedCents(d);

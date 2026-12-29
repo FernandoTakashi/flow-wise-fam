@@ -13,7 +13,7 @@ import { invoiceDates, isoParts, resolveInvoiceRef, spDateISO } from './shared.j
 import { autoLinkRecurrences, markPaidInvoices } from './bankReconcile.js';
 import { pairOwnTransfers } from './ownTransfers.js';
 import {
-  isOwnMoneyMove, learnCategories, nextCategory, type CategoryRef, type LearnedCategories, type UserChoice,
+  isInvestMove, isOwnMoneyMove, learnCategories, nextCategory, type CategoryRef, type LearnedCategories, type UserChoice,
 } from './bankCategories.js';
 
 const SOURCE = 'pluggy';
@@ -57,6 +57,8 @@ export interface MappedTx {
   status: 'pending' | 'cleared';
   description: string;
   transfer_credit: boolean;
+  /** aplicação/resgate: conta como guardado no mês */
+  invest_move: boolean;
   ref_month: number;
   ref_year: number;
   installment_no: number | null;
@@ -124,6 +126,7 @@ export function mapPluggyTx(
     status: isCard ? (date > todayISO ? 'pending' : 'cleared') : (p.status === 'PENDING' ? 'pending' : 'cleared'),
     description: desc,
     transfer_credit: transferCredit,
+    invest_move: !isCard && isInvestMove(p.categoryId, desc),
     ref_month: ref.refMonth,
     ref_year: ref.refYear,
     installment_no: totalInst ? (cc?.installmentNumber ?? null) : null,
@@ -138,7 +141,7 @@ const dayDiff = (a: string, b: string) =>
 
 interface ExistingRow {
   id: string; external_id: string | null; kind: string; amount_cents: number; date: string; status: string;
-  description: string; transfer_credit: boolean; ref_month: number; ref_year: number;
+  description: string; transfer_credit: boolean; invest_move: boolean; ref_month: number; ref_year: number;
   installment_no: number | null; installment_of: number | null; card_invoice_id: string | null;
   category_id: string | null; category_user_at: string | null; recurrence_id: string | null;
 }
@@ -191,7 +194,7 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: W
   const remoteIds = new Set(remote.map((m) => m.external_id));
 
   const ex = await db.from('transactions')
-    .select('id, external_id, kind, amount_cents, date, status, description, transfer_credit, ref_month, ref_year, installment_no, installment_of, card_invoice_id, category_id, category_user_at, recurrence_id')
+    .select('id, external_id, kind, amount_cents, date, status, description, transfer_credit, invest_move, ref_month, ref_year, installment_no, installment_of, card_invoice_id, category_id, category_user_at, recurrence_id')
     .eq('wallet_id', t.walletId).eq('account_id', t.account.id).eq('external_source', SOURCE).gte('date', t.importFrom);
   if (ex.error) throw ex.error;
   const existing = (ex.data ?? []) as ExistingRow[];
@@ -210,7 +213,7 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: W
         : null;
       const fields: Record<string, unknown> = {
         external_id: m.external_id, kind: m.kind, amount_cents: m.amount_cents, date: m.date, status: m.status,
-        description: m.description, transfer_credit: m.transfer_credit, ref_month: m.ref_month, ref_year: m.ref_year,
+        description: m.description, transfer_credit: m.transfer_credit, invest_move: m.invest_move, ref_month: m.ref_month, ref_year: m.ref_year,
         installment_no: m.installment_no, installment_of: m.installment_of, card_invoice_id: invoiceId,
       };
 

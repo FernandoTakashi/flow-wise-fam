@@ -30,7 +30,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         db.from('card_invoices').select('*').eq('wallet_id', walletId),
         db.from('transactions').select('*, transaction_splits(*)').eq('wallet_id', walletId)
           .order('date', { ascending: false }).order('created_at', { ascending: true }),
-        db.from('investments').select('*').eq('wallet_id', walletId).order('date', { ascending: false }),
+        db.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', walletId).order('balance_cents', { ascending: false }),
         db.from('wallet_settings').select('*').eq('wallet_id', walletId).maybeSingle(),
         db.from('period_locks').select('*').eq('wallet_id', walletId),
       ]);
