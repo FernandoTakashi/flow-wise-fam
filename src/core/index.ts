@@ -30,4 +30,10 @@ export type { WhoOf } from './members';
 export { totalInvestedCents, investmentTitle, investmentRate } from './investments';
 export { isPeriodLocked } from './guards';
 export { spendFilter, spendTx } from './spending';
-export { categoryHistory, computeBudget, fixedIncomeCents, investedCents, investMoves } from './budget';
+export {
+  categoryHistory, computeBudget, fixedIncomeCents, investedCents, investMoves, EVERYDAY_SHARE, FIXED_SHARE, SAVE_SHARE,
+} from './budget';
+export { advice, perDayText } from './advice';
+export type { Advice, AdviceKind } from './advice';
+export { categoriesFor, looseCents, looseSpending, placeKey, topPlaces } from './places';
+export type { LooseGroup, PlaceSpend } from './places';

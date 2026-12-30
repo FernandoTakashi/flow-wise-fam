@@ -82,7 +82,11 @@ export function learnCategories(choices: UserChoice[]): LearnedCategories {
   const out: LearnedCategories = new Map();
   for (const c of [...choices].sort((a, b) => Date.parse(a.category_user_at) - Date.parse(b.category_user_at))) {
     const key = placeKey(c.description);
-    if (key) out.set(`${c.kind}:${key}`, { categoryId: c.category_id, fromDate: c.date });
+    if (!key) continue;
+    // a mesma resposta dada pra vários lançamentos do lugar vale desde o primeiro deles
+    const before = out.get(`${c.kind}:${key}`);
+    const fromDate = before?.categoryId === c.category_id && before.fromDate < c.date ? before.fromDate : c.date;
+    out.set(`${c.kind}:${key}`, { categoryId: c.category_id, fromDate });
   }
   return out;
 }

@@ -41,7 +41,7 @@ export default function Extrato() {
   };
   const active = FILTERS.filter((k) => get(k)).length;
 
-  const [text, setText] = useState('');
+  const [text, setText] = useState(params.get('busca') ?? '');
   const query = useDeferredValue(text);
   const [filtering, setFiltering] = useState(false);
   const categories = useCategoryOptions(tipo === 'entrada' ? 'income' : 'expense', 'Sem categoria', NO_CATEGORY);

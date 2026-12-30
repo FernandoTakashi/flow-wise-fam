@@ -63,6 +63,11 @@ describe('nextCategory', () => {
     expect(nextCategory(m, row({ category_id: 'Alimentação' }), l, categories)).toBe('Compras');
     expect(nextCategory({ ...m, date: '2026-12-03' }, row({ category_id: 'Alimentação' }), l, categories)).toBeUndefined();
   });
+  it('a mesma resposta dada pra vários do lugar vale desde o primeiro', () => {
+    const at = '2026-12-20T00:00:00Z';
+    const l = learnCategories([choice('Compras', '2026-12-01', at), choice('Compras', '2026-12-15', at)]);
+    expect(nextCategory(m, row({ category_id: 'Alimentação' }), l, categories)).toBe('Compras');
+  });
   it('não mexe na categoria que veio do fixo; ignora regra de categoria arquivada', () => {
     const l = learnCategories([choice('Arquivada', '2026-12-01', '2026-12-02T00:00:00Z')]);
     expect(nextCategory(m, row({ category_id: 'Moradia', recurrence_id: 'r' }), none, categories)).toBeUndefined();

@@ -461,6 +461,26 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
   if (error) throw error;
 }
 
+const IDS_PER_CALL = 100;
+
+/**
+ * Diz o que são vários gastos de uma vez. Conta como escolha mesmo quando a categoria não
+ * muda ("é Outros mesmo"): o app não pergunta de novo e a importação não troca sozinha.
+ */
+export async function categorizeEntries(walletId: string, ids: string[], categoryId: string): Promise<void> {
+  const db = admin();
+  const { data: category, error: catErr } = await db.from('categories').select('id, kind')
+    .eq('id', categoryId).eq('wallet_id', walletId).maybeSingle();
+  if (catErr) throw catErr;
+  if (!category) throw new Error('Categoria não encontrada.');
+  for (let i = 0; i < ids.length; i += IDS_PER_CALL) {
+    const { error } = await db.from('transactions')
+      .update({ category_id: categoryId, category_user_at: new Date().toISOString() })
+      .eq('wallet_id', walletId).eq('kind', category.kind).in('id', ids.slice(i, i + IDS_PER_CALL));
+    if (error) throw error;
+  }
+}
+
 /** Apaga um lançamento; se for perna de pagamento de fatura, reabre a fatura e apaga o par. */
 export async function deleteEntry(walletId: string, id: string): Promise<void> {
   const db = admin();

@@ -12,14 +12,16 @@ export const IconTile = ({ Icon, className }: { Icon: LucideIcon; className?: st
 );
 
 /** Vai pra outra tela (`to`) ou abre algo aqui mesmo (`onClick`). */
-export function NavRow({ to, onClick, Icon, badge, label, hint, warn, value }: {
+export function NavRow({ to, onClick, Icon, badge, label, hint, warn, value, wrap }: {
   to?: string; onClick?: () => void; Icon?: LucideIcon; badge?: ReactNode; label: string; hint?: ReactNode; warn?: boolean; value?: ReactNode;
+  /** frase inteira no lugar de um nome curto: quebra linha em vez de cortar */
+  wrap?: boolean;
 }) {
   const body = (
     <>
       {badge ?? (Icon && <IconTile Icon={Icon} />)}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold">{label}</span>
+        <span className={cn('block font-semibold', wrap ? 'leading-snug' : 'truncate')}>{label}</span>
         {hint && <span className={cn('block text-[14px] leading-snug', warn ? 'text-bad' : 'text-muted-foreground')}>{hint}</span>}
       </span>
       {value && <span className="shrink-0 font-semibold">{value}</span>}

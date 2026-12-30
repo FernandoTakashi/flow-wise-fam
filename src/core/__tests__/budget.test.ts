@@ -68,13 +68,13 @@ describe('computeBudget', () => {
   const salary = rec({ id: 'salario', kind: 'income', amountCents: 500000 });
   const rent = rec({ id: 'aluguel', amountCents: 150000, categoryId: 'casa' });
 
-  it('o que cabe no dia a dia é a renda menos as fixas menos o que guardar', () => {
+  it('metade pras contas fixas, 30% pro dia a dia e 20% pra guardar', () => {
     const d = base({
       recurrences: [salary, rent], categories: [cat({ id: 'mercado' })],
       transactions: [tx({ amountCents: 40000, categoryId: 'mercado' }), tx({ amountCents: 10000 })],
     });
     const b = computeBudget(d, 5, 2026);
-    expect(b).toMatchObject({ incomeCents: 500000, billsCents: 150000, saveTargetCents: 100000, roomCents: 250000, everydayCents: 50000, leftCents: 200000 });
+    expect(b).toMatchObject({ incomeCents: 500000, billsCents: 150000, fixedCapCents: 250000, saveTargetCents: 100000, everydayCapCents: 150000, roomCents: 150000, everydayCents: 50000, leftCents: 100000 });
     // gasto sem categoria também conta, sem ninguém precisar classificar
     expect(b.rows.map((r) => [r.categoryId, r.spentCents])).toEqual([['mercado', 40000], [null, 10000]]);
   });
@@ -131,20 +131,20 @@ describe('computeBudget', () => {
     expect(m.expenseRealizedCents + m.pendingExpenseCents).toBe(5500);
   });
 
-  it('entrada além da renda fixa aumenta o que cabe, mas não a meta de guardar', () => {
+  it('os 50/30/20 são da renda toda do mês, com a entrada que veio além do salário', () => {
     const d = base({ recurrences: [salary], transactions: [tx({ kind: 'income', amountCents: 80000 })] });
-    expect(computeBudget(d, 5, 2026)).toMatchObject({ incomeCents: 580000, saveTargetCents: 100000, roomCents: 480000 });
+    expect(computeBudget(d, 5, 2026)).toMatchObject({ incomeCents: 580000, fixedCapCents: 290000, everydayCapCents: 174000, saveTargetCents: 116000 });
   });
 
   it('a meta escolhida vale no lugar da sugestão, inclusive zero', () => {
     const d = base({ recurrences: [salary] });
     expect(computeBudget({ ...d, saveGoalCents: 30000 }, 5, 2026)).toMatchObject({ saveTargetCents: 30000, suggestedSaveCents: 100000 });
-    expect(computeBudget({ ...d, saveGoalCents: 0 }, 5, 2026).roomCents).toBe(500000);
+    expect(computeBudget({ ...d, saveGoalCents: 0 }, 5, 2026).saveTargetCents).toBe(0);
   });
 
-  it('fixas maiores que a renda: não cabe nada, e o quanto faltou aparece', () => {
-    const b = computeBudget(base({ recurrences: [salary, { ...rent, amountCents: 450000 }] }), 5, 2026);
-    expect(b).toMatchObject({ roomCents: 0, leftCents: -50000 });
+  it('contas fixas acima do teto encolhem o dia a dia, até não caber nada', () => {
+    const room = (amountCents: number) => computeBudget(base({ recurrences: [salary, { ...rent, amountCents }] }), 5, 2026).roomCents;
+    expect([250000, 300000, 450000].map(room)).toEqual([150000, 100000, 0]);
   });
 
   it('o normal é a média dos últimos três meses e ignora mês sem dado nenhum', () => {

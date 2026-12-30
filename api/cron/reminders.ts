@@ -6,6 +6,7 @@ import { env } from '../_lib/env.js';
 import { runReminders } from '../_lib/reminders.js';
 import { spDateISO } from '../_lib/shared.js';
 import { admin } from '../_lib/supabaseAdmin.js';
+import { setMyCommands } from '../_lib/telegram.js';
 import { syncConnection } from '../_lib/bank.js';
 import { importWallet } from '../_lib/bankImport.js';
 
@@ -45,6 +46,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Open Finance antes dos lembretes: o que o banco já mandou entra primeiro
     const bank = await runBankImports();
     const summary = await runReminders(today);
+    // o menu de comandos acompanha o código sem precisar registrar o webhook de novo
+    await setMyCommands().catch((e: Error) => summary.erros.push(`comandos: ${e.message}`));
     res.status(200).json({ ok: true, today, bank, ...summary });
   } catch (e) {
     console.error('[cron reminders]', e);

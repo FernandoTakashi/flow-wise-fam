@@ -1,0 +1,12 @@
+// O que a API usa do núcleo. As funções da Vercel não enxergam `src/` nem o atalho `@/`,
+// então isto vira um arquivo só em api/_lib/core.generated.js (`npm run build:core`).
+export { accountLabel } from './banks';
+export { accountBalanceCents, cards, spendingAccounts } from './balances';
+export { advice, perDayText } from './advice';
+export { cashAhead } from './cashAhead';
+export { categoriesFor, looseCents, looseSpending } from './places';
+export { computeBudget } from './budget';
+export { computeInvoiceView } from './invoices';
+export { monthSummary } from './summary';
+export { recurrenceOccurrences } from './recurrences';
+export { toFinanceData } from '@/lib/walletRows';

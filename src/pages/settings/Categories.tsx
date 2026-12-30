@@ -40,7 +40,7 @@ export function Categories() {
         return <NavRow key={c.id} Icon={iconFor(c.name)?.Icon ?? Tag} label={c.name} hint={n === 0 ? 'nunca usada' : n === 1 ? '1 lançamento' : `${n} lançamentos`} onClick={() => setOpen(c)} />;
       })}
       <Sheet open={!!open} onClose={close} title={shown === 'nova' ? `Nova categoria de ${kind === 'expense' ? 'saída' : 'entrada'}` : shown?.name ?? ''}>
-        {shown === 'nova' ? <NameForm key="nova" initial="" action="Criar" done="Categoria criada" save={(name) => addCategory({ name, kind })} onDone={close} /> : shown && (
+        {shown === 'nova' ? <NameForm key="nova" initial="" action="Criar" done="Categoria criada" save={async (name) => { await addCategory({ name, kind }); }} onDone={close} /> : shown && (
           <>
             <NameForm key={shown.id} initial={shown.name} action="Salvar" done="Nome salvo" save={(name) => updateCategory(shown.id, { name })} onDone={close} />
             <ConfirmDialog title={`Excluir ${shown.name}?`} confirmLabel="Excluir" onConfirm={async () => { await deleteCategory(shown.id); close(); }}

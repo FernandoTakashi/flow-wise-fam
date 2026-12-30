@@ -3,16 +3,17 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { env } from '../_lib/env.js';
 import {
-  sendMessage, answerCallback, clearButtons, editMessageText, downloadPhoto,
+  escapeHtml, sendMessage, answerCallback, clearButtons, editMessageText, downloadPhoto,
   type TgUpdate, type TgMessage, type TgCallbackQuery, type TgChatMemberUpdate, type InlineButton,
 } from '../_lib/telegram.js';
 import { findLink, redeemToken, setPending, takePending, type ChatLink } from '../_lib/chat.js';
 import {
-  loadWalletBundle, insertEntry, markOccurrence, occurrenceTx,
+  categorizeEntries, loadWalletBundle, insertEntry, markOccurrence, occurrenceTx,
   payInvoice, createRecurrence, lastTransaction, deleteEntry,
 } from '../_lib/finance.js';
 import { buildWalletContext } from '../_lib/context.js';
 import { interpret, interpretImage, interpretSplit, interpretSplitImage, type BotEntry, type BotSplitAction } from '../_lib/brain.js';
+import { categoryByShortId, classifyMessage, loadFinance, looseOf, MES, planMessage } from '../_lib/plan.js';
 import { spDateISO, formatBRL, toCents, isoParts, dayOfMonthISO } from '../_lib/shared.js';
 import { buildSplitGroupContext, type SplitGroupContext } from '../_lib/splitContext.js';
 import {
@@ -28,14 +29,16 @@ const HELP =
   'Manda um gasto em uma linha — <code>mercado 87,50 nubank</code>, ' +
   '<code>uber 23</code>, <code>tv 3000 em 10x nubank</code> — que eu mostro um resumo pra você confirmar.\n\n' +
   'Ou manda a <b>foto de um comprovante</b> (PIX, cartão, boleto) que eu leio o valor sozinha.\n\n' +
-  'Pergunta à vontade: <i>qual meu saldo?</i> · <i>quanto falta pagar esse mês?</i> · ' +
-  '<i>quanto gastei?</i> · <i>quando vence a fatura?</i>\n\n' +
+  'Pergunta à vontade: <i>quanto ainda posso gastar?</i> · <i>onde gastei mais?</i> · ' +
+  '<i>qual meu saldo?</i> · <i>quando vence a fatura?</i>\n\n' +
+  '/resumo mostra como está o mês e o que dá para economizar.\n' +
+  '/categorizar pergunta o que foram os gastos que eu não reconheci.\n\n' +
   'Também entendo:\n' +
   '• <i>paguei o aluguel</i> — dá baixa num fixo\n' +
   '• <i>paguei a fatura do nubank</i> — quita a fatura do cartão\n' +
   '• <i>cadastra academia 89,90 todo dia 10</i> — cria um fixo novo\n' +
   '• <i>desfaz</i> ou /desfazer — apaga o último lançamento que você fez\n\n' +
-  'Os lembretes de conta também chegam por aqui.';
+  'Por aqui também chegam os lembretes de conta, um resumo toda segunda e um aviso quando o dia a dia chega perto do teto.';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') { res.status(405).send('Method Not Allowed'); return; }
@@ -106,6 +109,8 @@ async function onMessage(msg: TgMessage) {
   }
 
   if (text === '/desfazer') { await promptUndo(link, chatId); return; }
+  if (text === '/resumo') { await sendPlan(link, chatId); return; }
+  if (text === '/categorizar') { await startClassify(link, chatId); return; }
 
   const todayISO = spDateISO(new Date());
   const ctx = await buildWalletContext(link.wallet_id, todayISO);
@@ -691,6 +696,17 @@ async function onCallback(cq: TgCallbackQuery) {
     return;
   }
 
+  if (action === 'catgo') {
+    await answerCallback(cq.id);
+    await startClassify(link, chatId);
+    return;
+  }
+
+  if ((action === 'cat' && a1 && a2) || (action === 'catskip' && a1)) {
+    await answerClassify(link, cq, chatId, a1, action === 'cat' ? a2 : null);
+    return;
+  }
+
   if (action === 'pay' && a1 && a2 && a3) {
     const month0 = Number(a2) - 1;
     const year = Number(a3);
@@ -765,6 +781,51 @@ async function adjustRecurrence(
   await sendMessage(chatId, `✅ Valor de <b>${escapeHtml(rec.description)}</b> ajustado para ${formatBRL(cents)}.`);
 }
 
+/** /resumo: quanto ainda dá para gastar, os tetos e as dicas. */
+async function sendPlan(link: ChatLink, chatId: number): Promise<void> {
+  const message = planMessage(await loadFinance(link.wallet_id, spDateISO(new Date())));
+  await sendMessage(chatId, message?.text ?? 'Ainda não há movimento neste mês para resumir.', message?.buttons);
+}
+
+/** /categorizar: pergunta um gasto por vez, do maior pro menor. */
+async function startClassify(link: ChatLink, chatId: number): Promise<void> {
+  const d = await loadFinance(link.wallet_id, spDateISO(new Date()));
+  const { m, y } = isoParts(d.today);
+  const message = classifyMessage(d, m, y);
+  await sendMessage(chatId, message?.text ?? `Nada para dizer: reconheci todos os gastos de ${MES[m]}.`, message?.buttons);
+}
+
+/** Resposta (ou "pular", com `shortCategoryId` null) de um gasto; em seguida manda o próximo. */
+async function answerClassify(link: ChatLink, cq: TgCallbackQuery, chatId: number, txId: string, shortCategoryId: string | null): Promise<void> {
+  const msgId = cq.message?.message_id;
+  const replace = (text: string) => (msgId ? editMessageText(chatId, msgId, text).catch(() => undefined) : Promise.resolve(undefined));
+  try {
+    const d = await loadFinance(link.wallet_id, spDateISO(new Date()));
+    const at = looseOf(d, txId);
+    if (!at) {
+      await answerCallback(cq.id, 'Esse já foi respondido.');
+      if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
+      return;
+    }
+    const what = `${escapeHtml(at.group.name)}, ${formatBRL(at.group.cents)}`;
+    if (shortCategoryId) {
+      const category = categoryByShortId(d, shortCategoryId);
+      if (!category) { await answerCallback(cq.id, 'Essa categoria não existe mais.'); return; }
+      await categorizeEntries(link.wallet_id, at.group.ids, category.id);
+      await answerCallback(cq.id, 'Anotado ✅');
+      await replace(`✅ ${what}: <b>${escapeHtml(category.name)}</b>`);
+    } else {
+      await answerCallback(cq.id, 'Pulado');
+      await replace(`${what}: ficou para depois`);
+    }
+    const next = classifyMessage(d, at.month, at.year, at.index + 1);
+    await sendMessage(chatId, next?.text ?? 'Pronto, eram esses. Quando um desses nomes aparecer de novo, já uso a categoria escolhida.', next?.buttons);
+  } catch (e) {
+    await answerCallback(cq.id, 'Erro').catch(() => undefined);
+    await sendMessage(chatId, `❌ ${escapeHtml((e as Error).message)}`);
+  }
+}
+
 /** Acha o último lançamento desta pessoa e pergunta se é pra apagar. Usado por /desfazer e pelo intent "desfazer". */
 async function promptUndo(link: ChatLink, chatId: number): Promise<void> {
   const tx = await lastTransaction(link.wallet_id, link.user_id);
@@ -793,8 +854,4 @@ function parseBareAmount(text: string): number | null {
   if (!/^\d{1,3}(\.\d{3})+(,\d{1,2})?$|^\d+(?:[.,]\d{1,2})?$/.test(cleaned)) return null;
   const cents = toCents(cleaned);
   return cents > 0 ? cents : null;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

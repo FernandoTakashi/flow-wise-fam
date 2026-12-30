@@ -34,6 +34,7 @@ export function fakeDb(tables: Record<string, Row[]>) {
       in: (k: string, v: unknown[]) => { filters.push((r) => v.includes(r[k])); return q; },
       not: (k: string) => { filters.push((r) => (r[k] ?? null) !== null); return q; },
       order: () => q,
+      limit: () => q,
       range: (a: number, b: number) => { page = [a, Math.min(b, a + 999)]; return q; },
       insert: (p: Row | Row[]) => { op = 'insert'; payload = p; return q; },
       update: (p: Row) => { op = 'update'; payload = p; return q; },

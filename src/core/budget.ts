@@ -1,6 +1,6 @@
-// Orçamento sem classificar nada: o que entrou, menos as contas fixas, menos o que é pra
-// guardar, é o que cabe no dia a dia. Cada categoria se compara com o próprio normal; o
-// limite só existe se a pessoa quiser pôr um.
+// Orçamento 50/30/20 sem classificar nada: conta fixa é o que está em Contas fixas, o resto
+// é dia a dia. Contas fixas até metade da renda, dia a dia até 30% e 20% pra guardar. Cada
+// categoria se compara com o próprio normal; limite só existe se a pessoa quiser pôr um.
 import { computeInvoiceView } from './invoices';
 import { recurrenceOccurrences } from './recurrences';
 import { incomeFilter, spendTx } from './spending';
@@ -8,7 +8,9 @@ import type { Transaction } from '@/types';
 import type { FinanceData, UUID } from './types';
 
 const NORMAL_MONTHS = 3;
-/** sem escolha, a meta de guardar é esta parte da renda fixa */
+/** partes da renda do mês: teto das contas fixas, teto do dia a dia e o que guardar */
+export const FIXED_SHARE = 0.5;
+export const EVERYDAY_SHARE = 0.3;
 export const SAVE_SHARE = 0.2;
 /** passar do normal por menos que isso não é notícia */
 const OVER_MIN_CENTS = 5000;
@@ -34,9 +36,13 @@ export interface BudgetSummary {
   incomeCents: number;
   fixedIncomeCents: number;
   billsCents: number;
+  /** teto das contas fixas: metade da renda */
+  fixedCapCents: number;
+  /** teto do dia a dia: 30% da renda */
+  everydayCapCents: number;
   saveTargetCents: number;
   suggestedSaveCents: number;
-  /** o que cabe no dia a dia (nunca negativo) */
+  /** o que cabe no dia a dia: o teto, ou menos se as fixas e o que guardar já tomaram a renda */
   roomCents: number;
   /** gasto do mês fora das contas fixas */
   everydayCents: number;
@@ -84,7 +90,7 @@ export function categoryHistory(
 }
 
 /** É conta fixa se a conta valia no mês que o lançamento paga; de conta que acabou, é gasto comum. */
-function fixedFilter(d: FinanceData): (t: Transaction) => boolean {
+export function fixedFilter(d: FinanceData): (t: Transaction) => boolean {
   const byMonth = new Map<string, Set<UUID>>();
   return (t) => {
     if (!t.recurrenceId || !t.occMonth || !t.occYear) return false;
@@ -113,7 +119,7 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
   // conta fixa no cartão ainda por vir conta no mês da fatura em que vai cair, não no do vencimento
   const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0);
   const bills = expected('expense') + billsOnCard + sum(spent.filter(isFixed));
-  const suggestedSave = Math.round(fixedIncome * SAVE_SHARE);
+  const suggestedSave = Math.round(income * SAVE_SHARE);
   const saveTarget = d.saveGoalCents ?? suggestedSave;
 
   // a fatura vale o que o banco cobra: as parcelas que ele não detalhou também saem do bolso
@@ -145,11 +151,13 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
     ...(used.has(null) ? [row(null, 'Sem categoria')] : []),
   ].filter((r) => r.spentCents > 0 || r.limitCents != null).sort((a, b) => b.spentCents - a.spentCents);
 
-  const room = Math.max(0, income - bills - saveTarget);
+  const everydayCap = Math.round(income * EVERYDAY_SHARE);
+  const room = Math.max(0, Math.min(everydayCap, income - bills - saveTarget));
   return {
     incomeCents: income, fixedIncomeCents: fixedIncome, billsCents: bills,
+    fixedCapCents: Math.round(income * FIXED_SHARE), everydayCapCents: everydayCap,
     saveTargetCents: saveTarget, suggestedSaveCents: suggestedSave,
-    roomCents: room, everydayCents: everyday, undetailedCents: undetailed, leftCents: income - bills - saveTarget - everyday,
+    roomCents: room, everydayCents: everyday, undetailedCents: undetailed, leftCents: room - everyday,
     investedThisMonthCents: investedCents(d, month, year), rows,
   };
 }

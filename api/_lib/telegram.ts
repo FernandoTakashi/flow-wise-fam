@@ -86,8 +86,21 @@ export function editMessageText(
   });
 }
 
-export function setMyCommands(commands: { command: string; description: string }[]): Promise<unknown> {
-  return call('setMyCommands', { commands });
+/** o menu que aparece ao digitar "/" no chat */
+const COMMANDS = [
+  { command: 'resumo', description: 'Quanto ainda dá para gastar e dicas' },
+  { command: 'categorizar', description: 'Dizer o que foram os gastos sem categoria' },
+  { command: 'ajuda', description: 'O que eu sei fazer' },
+  { command: 'desfazer', description: 'Apagar o último lançamento' },
+  { command: 'id', description: 'Ver o id deste chat' },
+];
+
+export function setMyCommands(): Promise<unknown> {
+  return call('setMyCommands', { commands: COMMANDS });
+}
+
+export function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 export function setWebhook(url: string, secret?: string): Promise<unknown> {

@@ -9,6 +9,7 @@ import { CardWallet } from '@/components/bank/CardWallet';
 import { BigMoney } from '@/components/BigMoney';
 import { FixoIcon } from '@/components/FixoIcon';
 import { FixoQuestions } from '@/components/FixoQuestions';
+import { MonthPlan } from '@/components/plan/MonthPlan';
 import { FixoSheet, type FixoRef } from '@/components/FixoSheet';
 import { fixoWhen } from '@/components/fixoText';
 import { EmptyState, PageLoading } from '@/components/PageHeader';
@@ -81,11 +82,12 @@ export default function Agora() {
         </h1>
         <BigMoney cents={shown} signed={!!day} className={cn(shown < 0 && 'text-primary')} />
         <p className="mt-1 min-h-[45px] max-w-[44ch] text-[15px] text-muted-foreground">
-          {day ? dayText(day.events) : short ? 'O saldo de hoje não cobre tudo que sai antes da próxima entrada.' : 'Dá pra gastar isso sem faltar pra nenhuma conta.'}
+          {day ? dayText(day.events) : short ? 'O saldo de hoje não cobre tudo que sai antes da próxima entrada.' : 'É o que sobra depois de pagar tudo até lá.'}
         </p>
         <BalancePath points={points} picked={picked} onPick={setPicked} />
 
         <FixoQuestions className="mt-8" />
+        <MonthPlan />
         {all.length > 0 && (
           <section>
             <H2>Próximos dias</H2>

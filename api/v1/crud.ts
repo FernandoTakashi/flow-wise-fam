@@ -7,7 +7,7 @@
 // vez de um arquivo por recurso, despachamos pelo campo `resource`.
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
-  loadWalletBundle, updateEntry, deleteEntry, createRecurrence,
+  categorizeEntries, loadWalletBundle, updateEntry, deleteEntry, createRecurrence,
   type EntryPatch,
 } from '../_lib/finance.js';
 import { requireMember, requireRowInWallet, requireUser } from './_util.js';
@@ -47,6 +47,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
 // --- transaction -----------------------------------------------------------
 async function transaction(req: VercelRequest, res: VercelResponse, walletId: string, body: Body) {
+  // vários gastos de uma vez: só a categoria
+  if (req.method === 'PATCH' && Array.isArray(body.ids)) {
+    if (!body.categoryId || body.ids.length === 0) { res.status(400).json({ error: 'missing_fields' }); return; }
+    await categorizeEntries(walletId, body.ids, body.categoryId);
+    res.status(200).json({ ok: true });
+    return;
+  }
   if (req.method === 'PATCH') {
     if (!body.id) { res.status(400).json({ error: 'missing_id' }); return; }
     const bundle = await loadWalletBundle(walletId);
@@ -178,11 +185,11 @@ async function account(req: VercelRequest, res: VercelResponse, db: any, walletI
 async function category(req: VercelRequest, res: VercelResponse, db: any, walletId: string, body: Body) {
   if (req.method === 'POST') {
     if (!body.name || !body.kind) { res.status(400).json({ error: 'invalid_category' }); return; }
-    const { error } = await db.from('categories').insert({
+    const { data, error } = await db.from('categories').insert({
       wallet_id: walletId, name: body.name, kind: body.kind, icon: body.icon ?? null, color: body.color ?? null,
-    });
+    }).select('id').single();
     if (error) { res.status(400).json({ error: 'insert_failed', detail: error.message }); return; }
-    res.status(200).json({ ok: true });
+    res.status(200).json({ ok: true, id: data.id });
     return;
   }
   if (req.method === 'PATCH') {

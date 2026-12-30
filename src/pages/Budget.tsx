@@ -1,17 +1,20 @@
-// Orçamento: quanto ainda cabe no dia a dia. Ninguém precisa classificar nem pôr limite.
+// Orçamento: os três tetos da renda, quanto ainda dá para gastar e o que fazer a respeito.
 import { useDeferredValue, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronRight, CircleDashed, Tag } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { CircleDashed, Tag } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { BigMoney } from '@/components/BigMoney';
 import { CategorySheet, type CategoryRef } from '@/components/CategorySheet';
 import { Field } from '@/components/Field';
 import { MoneyInput } from '@/components/MoneyInput';
 import { PageHeader, PageLoading } from '@/components/PageHeader';
+import { AdviceList } from '@/components/plan/AdviceList';
+import { LooseRow } from '@/components/plan/Classify';
+import { PlanLines } from '@/components/plan/Meters';
 import { H2 } from '@/components/Row';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
-import type { BudgetRow, BudgetSummary } from '@/core';
+import { type BudgetRow, BudgetSummary, perDayText } from '@/core';
 import { useRun } from '@/hooks/use-run';
 import { iconFor } from '@/lib/icons';
 import { MONTHS_PT } from '@/lib/dates';
@@ -22,11 +25,13 @@ const PREVIEW = 7;
 type When = 'past' | 'now' | 'future';
 
 export default function Budget() {
-  const { loading, today, selectedMonth, budgetSummary } = useFinance();
+  const { loading, today, selectedMonth, budgetSummary, advice } = useFinance();
   // o nome do mês troca na hora; as contas acompanham quando dá tempo
   const { month, year } = useDeferredValue(selectedMonth);
   const b = useMemo(() => budgetSummary(month, year), [budgetSummary, month, year]);
-  const [saving, setSaving] = useState(false);
+  const tips = useMemo(() => advice(), [advice]);
+  const [params] = useSearchParams();
+  const [saving, setSaving] = useState(params.get('guardar') === '1');
   if (loading) return <PageLoading />;
 
   const [ty, tm] = today.split('-').map(Number);
@@ -40,17 +45,13 @@ export default function Budget() {
       <PageHeader title="Orçamento" month />
       {b.incomeCents > 0 ? (
         <>
-          <p className="font-semibold">{b.leftCents < 0 ? (when === 'past' ? 'Passou do que cabia' : 'Já passou do que cabe') : when === 'past' ? 'Sobrou do dia a dia' : 'Ainda cabe no dia a dia'}</p>
+          <p className="font-semibold">{b.leftCents < 0 ? (when === 'past' ? 'O dia a dia passou do que cabia' : 'O dia a dia já passou do que cabe') : when === 'past' ? 'Sobrou do dia a dia' : 'Ainda dá para gastar no dia a dia'}</p>
           <BigMoney cents={b.leftCents} className={cn(b.leftCents < 0 && 'text-primary')} />
-          <p className="mt-2 max-w-[46ch] text-[15px] text-muted-foreground">{explain(b, when, mes)}</p>
-          <Split b={b} />
-          <div className="mt-3">
-            <Part to={when === 'future' ? undefined : `/extrato?${ref}&tipo=entrada`} label={when === 'past' ? 'Entrou' : 'Entradas do mês'} cents={b.incomeCents} />
-            <Part to="/fixos" color="bg-ink" label="Contas fixas" cents={-b.billsCents} />
-            <Part onClick={() => setSaving(true)} color="bg-[#BDB0A7]" label="Guardar" cents={-b.saveTargetCents}
-              hint={b.saveTargetCents === 0 ? 'Sem meta, toque para pôr uma' : b.saveTargetCents === b.suggestedSaveCents ? '20% da renda fixa, toque para mudar' : undefined} />
-            <Part color="bg-primary" label={when === 'future' ? 'Parcelas que já se sabe' : 'Dia a dia'} cents={-b.everydayCents} />
-          </div>
+          <p className="mt-2 max-w-[46ch] text-[15px] text-muted-foreground">{explain(b, when, today)}</p>
+          <PlanLines b={b} statement={`/extrato?${ref}&tipo=saida`} onSave={() => setSaving(true)} />
+          <Link to={when === 'future' ? '/fixos' : `/extrato?${ref}&tipo=entrada`} className="mt-3 flex min-h-[44px] items-center text-[15px] text-muted-foreground active:opacity-60">
+            <span>As partes são da renda de {mes}: <span className="whitespace-nowrap font-semibold text-foreground underline underline-offset-4">{formatBRL(b.incomeCents)}</span></span>
+          </Link>
         </>
       ) : (
         <>
@@ -59,6 +60,13 @@ export default function Budget() {
           <p className="mt-2 text-[15px] text-muted-foreground">Nenhuma entrada em {mes} ainda. <Link to="/fixos" className="font-semibold text-foreground underline underline-offset-4">Cadastre o salário</Link> e o app diz quanto cabe.</p>
         </>
       )}
+      <section>
+        {when === 'now' && tips.length > 0 && <H2>O que dá para fazer</H2>}
+        <div className="mt-3">
+          <LooseRow month={month} year={year} />
+          {when === 'now' && <AdviceList list={tips} onSave={() => setSaving(true)} />}
+        </div>
+      </section>
       {b.rows.length > 0 && <Categories b={b} month={month} year={year} when={when} />}
       <Sheet open={saving} onClose={() => setSaving(false)} title="Guardar por mês">
         {saving && <SaveGoal b={b} mes={mes} onClose={() => setSaving(false)} />}
@@ -67,50 +75,12 @@ export default function Budget() {
   );
 }
 
-function explain(b: BudgetSummary, when: When, mes: string): string {
-  if (b.billsCents + b.saveTargetCents > b.incomeCents) return `As contas fixas e o que é para guardar já passam do que entra em ${mes}.`;
-  if (when === 'future') return 'É o que sobra depois das contas fixas, do que é para guardar e das parcelas já conhecidas.';
-  // o que mais pesou acima do costume, sem culpar o que é só um pouquinho
-  const names = [...b.rows].filter((r) => r.overCents > 0 && r.categoryId).sort((x, y) => y.overCents - x.overCents).slice(0, 2).map((r) => r.name);
-  if (b.leftCents >= 0) return `De ${formatBRL(b.roomCents)} que cabiam, depois das contas fixas e do que é para guardar.`;
-  return names.length > 0 ? `O que mais saiu do costume: ${names.join(' e ')}.` : `Cabiam ${formatBRL(b.roomCents)}, depois das contas fixas e do que é para guardar.`;
-}
-
-/** O mês numa barra só: o que já tem dono, o que foi no dia a dia e o que ainda está livre. */
-function Split({ b }: { b: BudgetSummary }) {
-  const used = b.billsCents + b.saveTargetCents + Math.max(0, b.everydayCents);
-  const total = Math.max(b.incomeCents, used);
-  const width = (cents: number) => `${(cents / total) * 100}%`;
-  const over = used > b.incomeCents;
-  return (
-    <div className="mt-6">
-      <div className="relative">
-        <div className="flex h-11 gap-[2px] overflow-hidden rounded-[14px]" role="img"
-          aria-label={`De ${formatBRL(b.incomeCents)}: ${formatBRL(b.billsCents)} de contas fixas, ${formatBRL(b.saveTargetCents)} para guardar e ${formatBRL(b.everydayCents)} no dia a dia`}>
-          {[[b.billsCents, 'bg-ink'], [b.saveTargetCents, 'bg-[#BDB0A7]'], [Math.max(0, b.everydayCents), 'bg-primary']].map(([cents, tone]) => (
-            Number(cents) > 0 && <span key={tone} className={cn('grow shrink-0', tone)} style={{ width: width(Number(cents)) }} />
-          ))}
-          <span className="min-w-0 flex-1 bg-muted" />
-        </div>
-        {over && <span aria-hidden="true" className="absolute -bottom-1.5 -top-1.5 w-[3px] -translate-x-1/2 rounded bg-ink ring-2 ring-background" style={{ left: width(b.incomeCents) }} />}
-      </div>
-      {over && <p className={cn('mt-3 text-[14px] text-muted-foreground', b.incomeCents / total > 0.5 && 'text-right')}>O risco marca tudo que entrou.</p>}
-    </div>
-  );
-}
-
-function Part({ to, onClick, color, label, hint, cents }: { to?: string; onClick?: () => void; color?: string; label: string; hint?: string; cents: number }) {
-  const body = (
-    <>
-      {color ? <span aria-hidden="true" className={cn('h-3 w-3 shrink-0 rounded-[4px]', color)} /> : <span className="w-3 shrink-0" />}
-      <span className="min-w-0 flex-1"><span className="block font-semibold">{label}</span>{hint && <span className="block text-[14px] text-muted-foreground">{hint}</span>}</span>
-      <span className="shrink-0 font-semibold">{cents < 0 ? '− ' : ''}{formatBRL(Math.abs(cents))}</span>
-      {to || onClick ? <ChevronRight aria-hidden="true" className="-ml-1 h-5 w-5 shrink-0 text-muted-foreground" /> : <span className="-ml-1 w-5 shrink-0" />}
-    </>
-  );
-  const line = 'flex min-h-[54px] w-full items-center gap-3 border-b border-border py-2 text-left';
-  if (to) return <Link to={to} className={cn(line, 'active:opacity-60')}>{body}</Link>;
-  return onClick ? <button type="button" onClick={onClick} className={cn(line, 'active:opacity-60')}>{body}</button> : <div className={line}>{body}</div>;
+function explain(b: BudgetSummary, when: When, today: string): string {
+  const tight = b.roomCents < b.everydayCapCents;
+  if (b.roomCents === 0) return 'As contas fixas e o que é para guardar já tomam a renda toda.';
+  const room = tight ? `Cabiam ${formatBRL(b.roomCents)}: as contas fixas e o que é para guardar apertaram os 30%` : `São 30% da renda, ${formatBRL(b.roomCents)}`;
+  if (when === 'future') return `${room}, menos as parcelas que já se sabe.`;
+  return `${room}, menos o que já foi${when === 'now' && b.leftCents > 0 ? perDayText(b.leftCents, today) : ''}.`;
 }
 
 function Categories({ b, month, year, when }: { b: BudgetSummary; month: number; year: number; when: When }) {
@@ -123,7 +93,7 @@ function Categories({ b, month, year, when }: { b: BudgetSummary; month: number;
   if (rows.length === 0) return null;
   return (
     <section>
-      <H2>{compare ? 'Por categoria' : 'Já comprometido'}</H2>
+      <H2>{compare ? 'Onde foi mais dinheiro' : 'Já comprometido'}</H2>
       {compare && <p className="text-[15px] text-muted-foreground">O risco marca quanto você costuma gastar ou, se você pôs, o limite.</p>}
       {(all ? rows : rows.slice(0, PREVIEW)).map((r) => (
         <CategoryRow key={r.categoryId ?? 'sem'} r={r} top={top} compare={compare} onClick={() => setOpen({ id: r.categoryId, name: r.name })} />
@@ -171,9 +141,9 @@ function SaveGoal({ b, mes, onClose }: { b: BudgetSummary; mes: string; onClose:
   return (
     <div className="space-y-5">
       <p className="text-muted-foreground">
-        {saved > 0 ? `Em ${mes} você já guardou ${formatBRL(saved)}.` : saved < 0 ? `Em ${mes} saíram ${formatBRL(-saved)} dos investimentos.` : `Em ${mes} nada foi para os investimentos.`} Esse valor sai do que cabe no dia a dia.
+        {saved > 0 ? `Em ${mes} você já guardou ${formatBRL(saved)}.` : saved < 0 ? `Em ${mes} saíram ${formatBRL(-saved)} dos investimentos.` : `Em ${mes} nada foi para os investimentos.`}
       </p>
-      <Field label="Quanto guardar por mês" hint={`Sugestão: 20% da renda fixa, ${formatBRL(b.suggestedSaveCents)}`}><MoneyInput valueCents={amount} onChangeCents={setAmount} /></Field>
+      <Field label="Quanto guardar por mês" hint={`Sugestão: 20% da renda do mês, ${formatBRL(b.suggestedSaveCents)}`}><MoneyInput valueCents={amount} onChangeCents={setAmount} /></Field>
       <div className="grid gap-2.5">
         <Button disabled={busy || amount === b.saveTargetCents} onClick={() => save(amount, amount > 0 ? 'Meta guardada' : 'Sem meta de guardar')}>{busy ? 'Salvando…' : 'Salvar'}</Button>
         {b.saveTargetCents !== b.suggestedSaveCents && <Button variant="secondary" disabled={busy} onClick={() => save(null, 'Voltou para a sugestão')}>Usar a sugestão</Button>}

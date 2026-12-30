@@ -1,0 +1,919 @@
+// GERADO por `npm run build:core` a partir de src/core/server.ts. Não edite aqui.
+
+// src/core/banks.ts
+var BANK_NAME = {
+  itau: "Itaú",
+  nubank: "Nubank",
+  bradesco: "Bradesco",
+  santander: "Santander",
+  bb: "Banco do Brasil",
+  caixa: "Caixa",
+  inter: "Inter",
+  c6: "C6 Bank",
+  outro: "Conta"
+};
+var PATTERNS = [
+  ["itau", /\bita[uú]\b/i],
+  ["nubank", /\bnu\s*(bank|pagamentos|financeira)\b/i],
+  ["bradesco", /bradesco/i],
+  ["santander", /santander/i],
+  ["bb", /banco do brasil/i],
+  ["caixa", /caixa econ[oô]mica/i],
+  ["inter", /\b(banco )?inter\b/i],
+  ["c6", /\bc6\b/i]
+];
+var bankFromText = (text) => PATTERNS.find(([, re]) => re.test(text))?.[0] ?? "outro";
+function attachBanks(accounts, rows) {
+  const bankOf = /* @__PURE__ */ new Map();
+  for (const id of new Set(rows.map((r) => r.connectionId))) {
+    bankOf.set(id, bankFromText(rows.filter((r) => r.connectionId === id).map((r) => r.bankName).join(" | ")));
+  }
+  return accounts.map((a) => {
+    const r = rows.find((x) => x.accountId === a.id);
+    if (!r) return a;
+    const { connectionId, accountId: _a, bankName, ...link } = r;
+    const own = bankFromText(bankName);
+    return { ...a, bank: { ...link, bank: own !== "outro" ? own : bankOf.get(connectionId) ?? "outro" } };
+  });
+}
+var LEVEL = {
+  BLACK: "Black",
+  PLATINUM: "Platinum",
+  GOLD: "Gold",
+  SIGNATURE: "Signature",
+  INFINITE: "Infinite",
+  INTERNACIONAL: "Internacional",
+  NACIONAL: "Nacional",
+  STANDARD: "Standard",
+  CLASSIC: "Classic",
+  GRAFITE: "Grafite"
+};
+var bankKey = (a) => a.bank?.bank ?? bankFromText(a.name);
+function accountLabel(a) {
+  const level = LEVEL[(a.bank?.level ?? "").toUpperCase()];
+  if (a.kind !== "card" || !level || bankKey(a) === "outro") return a.name;
+  return `${BANK_NAME[bankKey(a)]} ${level}`;
+}
+
+// src/lib/dates.ts
+var MONTHS_PT = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro"
+];
+var toISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+var isoParts = (iso) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return { y, m: (m || 1) - 1, d: d || 1 };
+};
+var addDaysISO = (iso, days) => {
+  const { y, m, d } = isoParts(iso);
+  return toISO(new Date(y, m, d + days));
+};
+var dayOfMonthISO = (year, month, day) => {
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  return toISO(new Date(year, month, Math.min(day, lastDay)));
+};
+var recurrenceDueISO = (year, month, day) => day <= 0 ? toISO(new Date(year, month + 1, 0)) : dayOfMonthISO(year, month, day);
+var EARLY_DUE_DAY = 14;
+var invoiceOffsets = (closingDay, dueDay) => {
+  const due = dueDay <= EARLY_DUE_DAY ? 1 : 0;
+  return { closing: dueDay > closingDay ? due : due - 1, due };
+};
+var resolveInvoiceRef = (dateISO, closingDay, dueDay) => {
+  const { y, m, d } = isoParts(dateISO);
+  const ref = new Date(y, m + (d > closingDay ? 1 : 0) - invoiceOffsets(closingDay, dueDay).closing, 1);
+  return { refMonth: ref.getMonth() + 1, refYear: ref.getFullYear() };
+};
+var invoiceDates = (refMonth, refYear, closingDay, dueDay) => {
+  const offsets = invoiceOffsets(closingDay, dueDay);
+  return {
+    closingDate: dayOfMonthISO(refYear, refMonth - 1 + offsets.closing, closingDay),
+    dueDate: dayOfMonthISO(refYear, refMonth - 1 + offsets.due, dueDay)
+  };
+};
+
+// src/core/invoices.ts
+function projectedCardFixos(d, cardId, month, year) {
+  const card = d.accounts.find((a) => a.id === cardId);
+  if (!card) return [];
+  const closing = card.closingDay ?? 1;
+  const dueDay = card.dueDay ?? closing;
+  const out = [];
+  for (const offset of [1, 0, -1]) {
+    const obl = new Date(year, month + offset, 1);
+    const oM = obl.getMonth();
+    const oY = obl.getFullYear();
+    const mStart = dayOfMonthISO(oY, oM, 1);
+    const mEnd = dayOfMonthISO(oY, oM + 1, 0);
+    for (const r of d.recurrences) {
+      if (r.accountId !== cardId || r.kind !== "expense" || !r.active) continue;
+      if (r.startDate > mEnd || r.endDate && r.endDate < mStart) continue;
+      const dueISO = recurrenceDueISO(oY, oM, r.day);
+      const inv = resolveInvoiceRef(dueISO, closing, dueDay);
+      if (inv.refMonth !== month + 1 || inv.refYear !== year) continue;
+      const already = d.transactions.some((t) => t.recurrenceId === r.id && t.occMonth === oM + 1 && t.occYear === oY);
+      if (already) continue;
+      out.push({ recurrence: r, dueISO, amountCents: r.amountCents });
+    }
+  }
+  return out;
+}
+var installmentBase = (description) => description.replace(/\s*\d{1,2}\/\d{1,2}\s*$/, "").trim().toUpperCase();
+var INSTALLMENT_STALE_MONTHS = 2;
+function projectedInstallments(d, cardId, month, year) {
+  const target = year * 12 + month;
+  const { y, m } = isoParts(d.today);
+  const indexOf = (t) => t.refYear * 12 + t.refMonth - 1;
+  const parcels = d.transactions.filter((t) => t.accountId === cardId && t.source === "import" && t.kind === "expense" && t.installmentNo != null && (t.installmentOf ?? 0) > 1);
+  const purchase = (t) => `${installmentBase(t.description)}|${t.installmentOf}|${indexOf(t) - t.installmentNo}`;
+  const latest = /* @__PURE__ */ new Map();
+  for (const t of parcels) latest.set(purchase(t), Math.max(latest.get(purchase(t)) ?? 0, indexOf(t)));
+  return parcels.flatMap((t) => {
+    const at = indexOf(t);
+    const installmentNo = t.installmentNo + target - at;
+    if (at !== latest.get(purchase(t)) || at >= target || at < y * 12 + m - INSTALLMENT_STALE_MONTHS || installmentNo > t.installmentOf) return [];
+    if (parcels.some((o) => o.installmentNo === installmentNo && o.installmentOf === t.installmentOf && installmentBase(o.description) === installmentBase(t.description) && Math.abs(o.amountCents - t.amountCents) <= 100)) return [];
+    const [ty, tm, td] = t.date.split("-").map(Number);
+    return [{ last: t, installmentNo, dateISO: dayOfMonthISO(ty, tm - 1 + target - at, td) }];
+  });
+}
+function datesOf(d, cardId, refMonth, refYear) {
+  const inv = d.invoices.find((i) => i.accountId === cardId && i.refMonth === refMonth && i.refYear === refYear);
+  if (inv) return inv;
+  const card = d.accounts.find((a) => a.id === cardId);
+  const closing = card?.closingDay ?? 1;
+  return invoiceDates(refMonth, refYear, closing, card?.dueDay ?? closing);
+}
+function listedInvoiceView(d, cardId, month, year) {
+  const refMonth = month + 1;
+  const invoice = d.invoices.find((i) => i.accountId === cardId && i.refMonth === refMonth && i.refYear === year) ?? null;
+  const posted = invoice ? d.transactions.filter((t) => t.cardInvoiceId === invoice.id && (t.kind === "expense" || isImportedCardCredit(t))).map((t) => t.kind === "expense" ? t : { ...t, amountCents: -t.amountCents }) : [];
+  const transactionsCents = posted.reduce((s, t) => s + t.amountCents, 0);
+  const { closingDate, dueDate } = datesOf(d, cardId, refMonth, year);
+  const [prevMonth, prevYear] = month === 0 ? [12, year - 1] : [refMonth - 1, year];
+  const prev = d.invoices.find((i) => i.accountId === cardId && i.refMonth === prevMonth && i.refYear === prevYear);
+  const prevStillOpen = (!prev || prev.status === "open") && d.today <= datesOf(d, cardId, prevMonth, prevYear).closingDate;
+  const parcels = invoice?.status === "paid" || invoice?.bankTotalCents != null ? [] : projectedInstallments(d, cardId, month, year);
+  const postedCents = transactionsCents + parcels.reduce((s, p) => s + p.last.amountCents, 0);
+  const totalCents = invoice?.bankTotalCents ?? postedCents;
+  const paidCents = invoice?.status === "paid" ? totalCents : invoice?.bankPaidCents ?? 0;
+  const dueCents = Math.max(0, totalCents - paidCents);
+  const phase = invoice?.status === "paid" ? "paid" : d.today > dueDate ? "late" : invoice?.status === "closed" || d.today > closingDate ? "closed" : prevStillOpen ? "upcoming" : "open";
+  const projected = phase === "open" || phase === "upcoming" ? projectedCardFixos(d, cardId, month, year) : [];
+  const rows = [
+    ...posted.map((t) => ({
+      key: t.id,
+      description: t.description || "—",
+      dateISO: t.date,
+      amountCents: t.amountCents,
+      type: t.recurrenceId ? "fixo" : "variavel",
+      projected: false,
+      installmentNo: t.installmentNo,
+      installmentOf: t.installmentOf
+    })),
+    ...projected.map((p) => ({
+      key: `proj:${p.recurrence.id}`,
+      description: p.recurrence.description,
+      dateISO: p.dueISO,
+      amountCents: p.amountCents,
+      type: "previsto",
+      projected: true
+    })),
+    ...parcels.map((p) => ({
+      key: `parc:${p.last.id}`,
+      description: p.last.description.replace(/\s*\d{1,2}\/\d{1,2}\s*$/, ""),
+      dateISO: p.dateISO,
+      amountCents: p.last.amountCents,
+      type: "previsto",
+      projected: true,
+      installmentNo: p.installmentNo,
+      installmentOf: p.last.installmentOf
+    }))
+  ].sort((a, b) => a.dateISO < b.dateISO ? -1 : 1);
+  return {
+    invoice,
+    status: phase === "paid" ? "paid" : phase === "open" || phase === "upcoming" ? "open" : "closed",
+    refMonth,
+    refYear: year,
+    closingISO: closingDate,
+    dueISO: dueDate,
+    phase,
+    totalCents,
+    paidCents,
+    dueCents,
+    postedCents,
+    projectedCents: postedCents + projected.reduce((s, p) => s + p.amountCents, 0),
+    undetailedCents: 0,
+    rows
+  };
+}
+var UNDETAILED_MIN_CENTS = 100;
+function computeInvoiceView(d, cardId, month, year) {
+  const view = listedInvoiceView(d, cardId, month, year);
+  const used = d.accounts.find((a) => a.id === cardId)?.bank?.balanceCents;
+  if (used == null || view.phase === "paid" || view.phase === "upcoming" || view.invoice?.bankTotalCents != null) return view;
+  const target = year * 12 + month;
+  const known = d.invoices.filter((i) => i.accountId === cardId).map((i) => i.refYear * 12 + i.refMonth - 1);
+  const parcels = d.transactions.filter((t) => t.accountId === cardId && t.installmentNo != null && t.installmentOf != null).map((t) => t.refYear * 12 + t.refMonth - 1 + t.installmentOf - t.installmentNo);
+  let others = 0;
+  for (let at = Math.min(target, ...known); at <= Math.max(target, ...known, ...parcels); at += 1) {
+    if (at === target) continue;
+    const other = listedInvoiceView(d, cardId, at % 12, Math.floor(at / 12));
+    if (at < target && other.invoice && other.phase !== "paid" && other.invoice.bankTotalCents == null) return view;
+    others += other.dueCents;
+  }
+  const due = used - others;
+  if (due - view.dueCents < UNDETAILED_MIN_CENTS) return view;
+  const paidCents = due >= view.totalCents ? 0 : view.paidCents;
+  const totalCents = due + paidCents;
+  const undetailedCents = totalCents - view.totalCents;
+  const dueFixos = view.rows.filter((r) => r.key.startsWith("proj:") && r.dateISO <= d.today).reduce((s, r) => s + r.amountCents, 0);
+  return {
+    ...view,
+    totalCents,
+    paidCents,
+    dueCents: due,
+    undetailedCents,
+    postedCents: view.postedCents + undetailedCents,
+    projectedCents: view.projectedCents + undetailedCents - Math.min(undetailedCents, dueFixos)
+  };
+}
+var isImportedCardCredit = (t) => t.kind === "income" && t.source === "import";
+
+// src/core/balances.ts
+function accountBalance(acc, txs, uptoISO, excludeId) {
+  let total = acc.openingBalanceCents;
+  for (const t of txs) {
+    if (t.id === excludeId || t.accountId !== acc.id || t.status !== "cleared" || t.date > uptoISO) continue;
+    if (t.kind === "income") total += t.amountCents;
+    else if (t.kind === "expense") total -= t.amountCents;
+    else total += t.transferCredit ? t.amountCents : -t.amountCents;
+  }
+  return total;
+}
+var spendingAccounts = (d) => d.accounts.filter((a) => a.kind !== "card" && !a.archived);
+var cards = (d) => d.accounts.filter((a) => a.kind === "card" && !a.archived);
+function accountBalanceCents(d, accountId, uptoISO) {
+  const acc = d.accounts.find((a) => a.id === accountId);
+  return acc ? accountBalance(acc, d.transactions, uptoISO ?? d.today) : 0;
+}
+function cashBalanceCents(d, uptoISO) {
+  return spendingAccounts(d).reduce((s, a) => s + accountBalance(a, d.transactions, uptoISO ?? d.today), 0);
+}
+
+// src/lib/money.ts
+var formatBRL = (cents2) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format((cents2 || 0) / 100);
+
+// src/core/recurrences.ts
+function recurrenceOccurrences(d, month, year) {
+  const mStart = dayOfMonthISO(year, month, 1);
+  const mEnd = dayOfMonthISO(year, month + 1, 0);
+  return d.recurrences.filter((r) => r.active && r.startDate <= mEnd && (!r.endDate || r.endDate >= mStart)).map((r) => {
+    const tx = d.transactions.find((t) => t.recurrenceId === r.id && t.occMonth === month + 1 && t.occYear === year);
+    const acc = r.accountId ? d.accounts.find((a) => a.id === r.accountId) : null;
+    let installmentNo = null;
+    if (r.installmentsTotal) {
+      const { y: sy, m: sm } = isoParts(r.startDate);
+      installmentNo = (r.installmentsDone ?? 0) + (year - sy) * 12 + (month - sm) + 1;
+    }
+    return {
+      recurrence: r,
+      dueDateISO: recurrenceDueISO(year, month, r.day),
+      txId: tx?.id ?? null,
+      status: tx ? tx.status === "cleared" ? "paid" : "pending" : "none",
+      amountCents: tx?.amountCents ?? r.amountCents,
+      estimatedCents: r.amountCents,
+      onCard: acc?.kind === "card",
+      installmentNo,
+      installmentsTotal: r.installmentsTotal ?? null
+    };
+  }).filter((o) => o.installmentNo == null || o.installmentNo >= 1 && o.installmentNo <= (o.installmentsTotal ?? 0)).sort((a, b) => a.recurrence.day - b.recurrence.day);
+}
+
+// src/core/spending.ts
+function spendFilter(accounts) {
+  const cardIds = new Set(accounts.filter((a) => a.kind === "card").map((a) => a.id));
+  return (t) => t.kind === "expense" && (t.status === "cleared" || cardIds.has(t.accountId));
+}
+function incomeFilter(accounts) {
+  const cardIds = new Set(accounts.filter((a) => a.kind === "card").map((a) => a.id));
+  return (t) => t.kind === "income" && t.status === "cleared" && !cardIds.has(t.accountId);
+}
+function spendTx(transactions, accounts) {
+  const counts = spendFilter(accounts);
+  const cardIds = new Set(accounts.filter((a) => a.kind === "card").map((a) => a.id));
+  return transactions.flatMap((t) => {
+    if (counts(t)) return [t];
+    return t.kind === "income" && t.source === "import" && cardIds.has(t.accountId) ? [{ ...t, amountCents: -t.amountCents }] : [];
+  });
+}
+
+// src/core/budget.ts
+var NORMAL_MONTHS = 3;
+var FIXED_SHARE = 0.5;
+var EVERYDAY_SHARE = 0.3;
+var SAVE_SHARE = 0.2;
+var OVER_MIN_CENTS = 5e3;
+var OVER_MIN_SHARE = 0.1;
+var inMonth = (month, year) => (t) => t.refMonth === month + 1 && t.refYear === year;
+var sum = (list2) => list2.reduce((s, t) => s + t.amountCents, 0);
+function fixedIncomeCents(d, month, year) {
+  return recurrenceOccurrences(d, month, year).filter((o) => o.recurrence.kind === "income").reduce((s, o) => s + o.amountCents, 0);
+}
+function investMoves(d, month, year) {
+  return d.transactions.filter((t) => t.investMove && t.status === "cleared" && inMonth(month, year)(t)).sort((a, b) => b.date.localeCompare(a.date));
+}
+function investedCents(d, month, year) {
+  return investMoves(d, month, year).reduce((s, t) => s + (t.transferCredit ? -t.amountCents : t.amountCents), 0);
+}
+function fixedFilter(d) {
+  const byMonth = /* @__PURE__ */ new Map();
+  return (t) => {
+    if (!t.recurrenceId || !t.occMonth || !t.occYear) return false;
+    const key = `${t.occYear}-${t.occMonth}`;
+    let ids = byMonth.get(key);
+    if (!ids) byMonth.set(key, ids = new Set(recurrenceOccurrences(d, t.occMonth - 1, t.occYear).flatMap((o) => o.txId ?? [])));
+    return ids.has(t.id);
+  };
+}
+function computeBudget(d, month, year) {
+  const now = inMonth(month, year);
+  const spend = spendTx(d.transactions, d.accounts);
+  const spent = spend.filter(now);
+  const received = d.transactions.filter(incomeFilter(d.accounts));
+  const real = new Set([...spend, ...received].map((t) => t.id));
+  const expected = (kind) => recurrenceOccurrences(d, month, year).filter((o) => o.recurrence.kind === kind && !(kind === "expense" && o.onCard) && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
+  const isFixed = fixedFilter(d);
+  const fixedIncome = fixedIncomeCents(d, month, year);
+  const income = expected("income") + sum(received.filter(now));
+  const invoices = d.accounts.filter((a) => a.kind === "card" && !a.archived).map((card) => computeInvoiceView(d, card.id, month, year));
+  const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0);
+  const bills = expected("expense") + billsOnCard + sum(spent.filter(isFixed));
+  const suggestedSave = Math.round(income * SAVE_SHARE);
+  const saveTarget = d.saveGoalCents ?? suggestedSave;
+  const undetailed = invoices.reduce((s, v) => s + Math.max(0, v.totalCents - v.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0)), 0);
+  const everyday = sum(spent.filter((t) => !isFixed(t))) + undetailed;
+  const past = Array.from({ length: NORMAL_MONTHS }, (_, i) => new Date(year, month - 1 - i, 1)).map((dt) => spend.filter(inMonth(dt.getMonth(), dt.getFullYear()))).filter((list2) => list2.length > 0);
+  const limits = new Map(d.categoryBudgets.map((b) => [b.categoryId, b.amountCents]));
+  const row = (categoryId, name) => {
+    const of = (list2) => list2.filter((t) => (t.categoryId ?? null) === categoryId);
+    const mine = of(spent);
+    const spentCents = Math.max(0, sum(mine));
+    const limitCents = categoryId && limits.get(categoryId) || null;
+    const normalCents = past.length > 0 ? Math.max(0, Math.round(past.reduce((s, list2) => s + sum(of(list2)), 0) / past.length)) : null;
+    const extra = limitCents != null ? spentCents - limitCents : normalCents != null ? spentCents - normalCents : 0;
+    const news = limitCents != null || extra >= Math.max(OVER_MIN_CENTS, (normalCents ?? 0) * OVER_MIN_SHARE);
+    return {
+      categoryId,
+      name,
+      spentCents,
+      limitCents,
+      normalCents,
+      fixedCents: Math.min(spentCents, Math.max(0, sum(mine.filter(isFixed)))),
+      overCents: news ? Math.max(0, extra) : 0
+    };
+  };
+  const used = new Set(spent.map((t) => t.categoryId ?? null));
+  const rows = [
+    ...d.categories.filter((c) => c.kind === "expense" && (used.has(c.id) || !c.archived && limits.get(c.id))).map((c) => row(c.id, c.name)),
+    ...used.has(null) ? [row(null, "Sem categoria")] : []
+  ].filter((r) => r.spentCents > 0 || r.limitCents != null).sort((a, b) => b.spentCents - a.spentCents);
+  const everydayCap = Math.round(income * EVERYDAY_SHARE);
+  const room = Math.max(0, Math.min(everydayCap, income - bills - saveTarget));
+  return {
+    incomeCents: income,
+    fixedIncomeCents: fixedIncome,
+    billsCents: bills,
+    fixedCapCents: Math.round(income * FIXED_SHARE),
+    everydayCapCents: everydayCap,
+    saveTargetCents: saveTarget,
+    suggestedSaveCents: suggestedSave,
+    roomCents: room,
+    everydayCents: everyday,
+    undetailedCents: undetailed,
+    leftCents: room - everyday,
+    investedThisMonthCents: investedCents(d, month, year),
+    rows
+  };
+}
+
+// src/lib/merchant.ts
+var CITY = /(SAO PAULO|SAO CAETANO( D[OA]?)?|SANTO ANDRE|SAO BERNARDO( D[OA]?)?|SAO JOSE( D[OE]S?)?|OSASCO|GUARULHOS|CAMPINAS|BARUERI|DIADEMA|MAUA|RIO DE JANEIR[O]?|BELO HORIZONT[E]?|CURITIBA|BRASILIA)\s*(BRA?)?$/i;
+var SMALL = /* @__PURE__ */ new Set(["de", "da", "do", "das", "dos", "e", "em", "para", "com"]);
+var KEEP = /^(sa|ltda|me|cdb|rdb|pix|ted|iof|ir|tv|sp|rj|cptm)$/i;
+var title = (s) => s.toLowerCase().split(" ").map((w, i) => KEEP.test(w) ? w.toUpperCase() : i > 0 && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+var pretty = (s) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return /[a-zà-ú]/.test(t) ? t : title(t);
+};
+function merchantName(raw) {
+  const text = (raw ?? "").trim();
+  if (!text) return "Sem descrição";
+  const [head, ...rest] = text.split("|");
+  const who = rest.join(" ").trim();
+  if (who) {
+    if (/pix|transfer/i.test(head)) return `${/receb/i.test(head) ? "Pix de" : "Pix para"} ${pretty(who)}`;
+    return pretty(who);
+  }
+  let s = text.replace(/\s*-?\s*DOCTO:?\s*\d+\s*$/i, "").replace(/^d[eé]bito autom[aá]tico\s+(d[ao]\s+)?(.+?)(\s+\d{5,})?$/i, "$2").replace(/^(compra (no )?(d[eé]bito|cr[eé]dito))\s+/i, "").replace(/\s*\(?\d{1,2}\/\d{1,2}\)?\s*$/, "");
+  const pix = /^pix (recebido|enviado)\s*[-:]?\s*(de[sm]?:?)?\s+(.+)$/i.exec(s);
+  if (pix) return `${/receb/i.test(pix[1]) ? "Pix de" : "Pix para"} ${pretty(pix[3].replace(/\s+\d{2}\/\d{2}$/, ""))}`;
+  s = s.replace(CITY, "").replace(/BRA$/, (m, at, all) => all === all.toUpperCase() && at > 8 ? "" : m);
+  return pretty(s) || pretty(text);
+}
+
+// src/core/places.ts
+var plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+var GENERIC = new Set("pix transferencia enviado enviada recebido recebida pelo pela pagamento de do da com em para qr code boleto compra debito credito conta automatico efetuado ted doc sem descricao".split(" "));
+function placeKey(description) {
+  const key = plain(merchantName(description)).replace(/[^a-z]+/g, " ").trim();
+  return key.split(" ").some((w) => w.length > 2 && !GENERIC.has(w)) ? key : null;
+}
+function topPlaces(list2) {
+  const by = /* @__PURE__ */ new Map();
+  for (const t of list2) {
+    const key = placeKey(t.description);
+    if (!key) continue;
+    const p = by.get(key) ?? { key, name: merchantName(t.description), count: 0, cents: 0, categoryId: t.categoryId ?? null };
+    by.set(key, { ...p, count: p.count + (t.amountCents > 0 ? 1 : 0), cents: p.cents + t.amountCents });
+  }
+  return [...by.values()].filter((p) => p.cents > 0).sort((a, b) => b.cents - a.cents);
+}
+var isFallback = (c) => plain(c.name).trim() === "outros";
+var HINTS = [
+  [/barb|cabel|salao|beaut|beleza|estetic|unha|nail|hair|perfum|cosmet/, ["Beleza", "Cuidados pessoais", "Saúde"]],
+  [/farm|drog|medic|clinic|hospital|odonto|dentist|laborat|psic/, ["Saúde"]],
+  [/mercad|hortifr|sacolao|acougue|atacad|feira/, ["Mercado", "Alimentação"]],
+  [/restaur|lanch|pizz|burg|padar|confeit|cafe|bar\b|food|sushi|acai|sorvet|churras|delivery|doceria/, ["Restaurante", "Alimentação"]],
+  [/posto|uber|taxi|estacion|parking|pedagio|combust|onibus|metro\b|auto ?pec|oficina/, ["Transporte"]],
+  [/loteria|cinema|ingress|teatro|show|game|steam|parque|\bclube|buteco|festa/, ["Lazer"]],
+  [/escola|curso|faculd|livrar|papelar/, ["Educação"]],
+  [/present|flori/, ["Presentes"]],
+  [/roupa|calcad|moda|modas|tenis|vestu/, ["Vestuário", "Roupas"]],
+  [/hotel|pousada|airbnb|viage|aere/, ["Viagem", "Lazer"]],
+  [/condomin|imobil|energia|\bluz\b|\bagua\b|internet|material de constr|constru/, ["Moradia", "Casa"]],
+  [/loja|magaz|shop|store|bazar|variedad|utilid/, ["Compras"]]
+];
+var MIN_LOOSE_CENTS = 1e3;
+function looseSpending(d, month, year) {
+  const fallback = new Set(d.categories.filter((c) => c.kind === "expense" && isFallback(c)).map((c) => c.id));
+  const known = (t) => !!t.categoryId && !fallback.has(t.categoryId);
+  const locked = new Set(d.periodLocks.map((l) => `${l.refYear}-${l.refMonth}`));
+  const spend = spendTx(d.transactions, d.accounts).filter((t) => t.kind === "expense" && t.amountCents > 0);
+  const loose = spend.filter((t) => !known(t) && !t.categoryChosen && !t.recurrenceId && !locked.has(`${t.refYear}-${t.refMonth}`));
+  const chosen = /* @__PURE__ */ new Map();
+  for (const t of [...spend].sort((a, b) => a.date.localeCompare(b.date))) {
+    const key = known(t) && placeKey(t.description);
+    if (key) chosen.set(key, t.categoryId);
+  }
+  const guessFor = (key) => {
+    if (!key) return null;
+    const names = HINTS.find(([re]) => re.test(key))?.[1] ?? [];
+    const byName = names.map((n) => d.categories.find((c) => c.kind === "expense" && !c.archived && plain(c.name) === plain(n))?.id).find(Boolean);
+    return chosen.get(key) ?? byName ?? null;
+  };
+  const groups = /* @__PURE__ */ new Map();
+  for (const t of loose) {
+    const place = placeKey(t.description);
+    const key = place ?? t.id;
+    const g = groups.get(key) ?? { key, name: merchantName(t.description), txs: [], ids: [], cents: 0, guess: guessFor(place) };
+    g.ids.push(t.id);
+    if (t.refMonth === month + 1 && t.refYear === year) {
+      g.txs.push(t);
+      g.cents += t.amountCents;
+    }
+    groups.set(key, g);
+  }
+  return [...groups.values()].filter((g) => g.cents >= MIN_LOOSE_CENTS).map((g) => ({ ...g, txs: [...g.txs].sort((a, b) => b.date.localeCompare(a.date)) })).sort((a, b) => b.cents - a.cents || a.key.localeCompare(b.key));
+}
+var looseCents = (list2) => list2.reduce((s, g) => s + g.cents, 0);
+function categoriesFor(d, guess) {
+  const uses = /* @__PURE__ */ new Map();
+  for (const t of d.transactions) if (t.kind === "expense" && t.categoryId) uses.set(t.categoryId, (uses.get(t.categoryId) ?? 0) + 1);
+  const rank = (c) => c.id === guess ? -1 : isFallback(c) ? 1 : 0;
+  return d.categories.filter((c) => c.kind === "expense" && !c.archived).sort((a, b) => rank(a) - rank(b) || (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.name.localeCompare(b.name));
+}
+
+// src/core/advice.ts
+var NEXT_FROM_DAY = 20;
+var PACE_FROM_DAY = 6;
+var MAX_CATEGORIES = 2;
+var SMALL_CENTS = 8e3;
+var SMALL_COUNT = 4;
+var SMALL_TOTAL_CENTS = 12e3;
+var MIN_SUBSCRIPTIONS = 3;
+var RAISE_SHARE = 0.1;
+var RAISE_CENTS = 1500;
+var plain2 = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+var list = (names) => names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}` : names[0] ?? "";
+var times = (n) => `${n} ${n === 1 ? "compra" : "compras"}`;
+function perDayText(leftCents, today) {
+  const { y, m, d } = isoParts(today);
+  const last = new Date(y, m + 1, 0).getDate();
+  return leftCents > 0 && d < last ? `, ou ${formatBRL(Math.floor(leftCents / (last - d + 1)))} por dia até o dia ${last}` : "";
+}
+function advice(d, budget) {
+  const { y, m, d: day } = isoParts(d.today);
+  const b = budget ?? computeBudget(d, m, y);
+  const mes = MONTHS_PT[m].toLowerCase();
+  const isFixed = fixedFilter(d);
+  const spent = spendTx(d.transactions, d.accounts).filter((t) => t.refMonth === m + 1 && t.refYear === y);
+  const everyday = spent.filter((t) => !isFixed(t));
+  const out = [];
+  const over = b.incomeCents > 0 && b.leftCents < 0;
+  if (over || day >= NEXT_FROM_DAY) {
+    const at = new Date(y, m + 1, 1);
+    const n = computeBudget(d, at.getMonth(), at.getFullYear());
+    if (n.incomeCents > 0 && n.everydayCents > 0) {
+      const name = MONTHS_PT[at.getMonth()];
+      out.push({
+        key: "next",
+        kind: "next",
+        title: n.leftCents >= 0 ? `Em ${name.toLowerCase()} cabem só mais ${formatBRL(n.leftCents)}` : `${name} já passou ${formatBRL(-n.leftCents)} do teto`,
+        text: `${formatBRL(n.everydayCents)} em parcelas e compras já caem ${n.leftCents >= 0 ? `lá, de ${formatBRL(n.roomCents)} para o dia a dia` : "lá. Segure compras parceladas até as atuais acabarem"}.`
+      });
+    }
+  }
+  if (b.incomeCents > 0 && b.billsCents > b.fixedCapCents) {
+    const big = d.recurrences.filter((r) => r.active && r.kind === "expense" && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today)).sort((a, c) => c.amountCents - a.amountCents).slice(0, 2).map((r) => r.description);
+    out.push({
+      key: "bills",
+      kind: "bills",
+      title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade da renda`,
+      text: big.length > 0 ? `As que mais pesam: ${list(big)}. Veja se dá para renegociar ou encerrar alguma.` : "Veja se dá para renegociar ou encerrar alguma."
+    });
+  }
+  const lastDay = new Date(y, m + 1, 0).getDate();
+  if (b.leftCents > 0 && day >= PACE_FROM_DAY && day < lastDay) {
+    const parcels = everyday.filter((t) => (t.installmentNo ?? 1) > 1).reduce((s, t) => s + t.amountCents, 0) + b.undetailedCents;
+    const perDay = Math.max(0, b.everydayCents - parcels) / day;
+    const lasts = day + Math.floor(b.leftCents / Math.max(1, perDay));
+    if (lasts < lastDay) {
+      out.push({
+        key: "pace",
+        kind: "pace",
+        title: `Nesse ritmo, o dinheiro do dia a dia acaba dia ${lasts}`,
+        text: `Estão saindo ${formatBRL(Math.round(perDay))} por dia. Para chegar ao fim de ${mes}, o ideal é até ${formatBRL(Math.floor(b.leftCents / (lastDay - day + 1)))}.`
+      });
+    }
+  }
+  const loud = b.rows.filter((r) => r.categoryId && r.overCents > 0 && (r.limitCents != null || (r.normalCents ?? 0) > 0) && !/^outros$|assinatura/.test(plain2(r.name).trim()) && r.spentCents > r.fixedCents).sort((a, c) => c.overCents - a.overCents).slice(0, MAX_CATEGORIES);
+  for (const r of loud) {
+    const top = topPlaces(everyday.filter((t) => t.categoryId === r.categoryId))[0];
+    out.push({
+      key: `category:${r.categoryId}`,
+      kind: "category",
+      category: { id: r.categoryId, name: r.name },
+      title: `${r.name}: ${formatBRL(r.overCents)} acima do ${r.limitCents != null ? "limite" : "costume"}`,
+      text: `${r.limitCents != null ? `O limite é ${formatBRL(r.limitCents)}` : `O normal é ${formatBRL(r.normalCents ?? 0)} por mês`}.${top ? ` O que mais pesou foi ${top.name}, ${formatBRL(top.cents)}${top.count > 1 ? ` em ${times(top.count)}` : ""}.` : ""}`
+    });
+  }
+  const small = topPlaces(everyday).find((p) => p.count >= SMALL_COUNT && p.cents >= SMALL_TOTAL_CENTS && p.cents / p.count <= SMALL_CENTS);
+  if (small) {
+    out.push({
+      key: `place:${small.key}`,
+      kind: "place",
+      place: small.name,
+      title: `${small.name}: ${times(small.count)}, ${formatBRL(small.cents)}`,
+      text: `Dá ${formatBRL(Math.round(small.cents / small.count))} cada vez. Metade disso deixaria ${formatBRL(Math.round(small.cents / 2))} por mês no bolso.`
+    });
+  }
+  const subs = d.categories.find((c) => c.kind === "expense" && /assinatura/.test(plain2(c.name)));
+  const services = subs ? topPlaces(spent.filter((t) => t.categoryId === subs.id)) : [];
+  if (subs && services.length >= MIN_SUBSCRIPTIONS) {
+    const sum2 = services.reduce((s, p) => s + p.cents, 0);
+    out.push({
+      key: "subscriptions",
+      kind: "subscriptions",
+      category: { id: subs.id, name: subs.name },
+      title: `${services.length} assinaturas, ${formatBRL(sum2)} no mês`,
+      text: `São ${formatBRL(sum2 * 12)} por ano. As maiores: ${list(services.slice(0, 3).map((p) => p.name))}. Tem alguma que ninguém usa?`
+    });
+  }
+  const raises = d.recurrences.filter((r) => r.active && r.kind === "expense" && !r.installmentsTotal).flatMap((r) => {
+    const paid = d.transactions.filter((t) => t.recurrenceId === r.id && t.source === "import" && t.amountCents > 0 && t.date <= d.today).sort((a, c) => c.date.localeCompare(a.date));
+    const [last, ...rest] = paid;
+    const before = rest.slice(0, 3);
+    if (!last || before.length < 2 || last.refYear * 12 + last.refMonth < y * 12 + m) return [];
+    const usual = Math.round(before.reduce((s, t) => s + t.amountCents, 0) / before.length);
+    const up = last.amountCents - usual;
+    return up >= RAISE_CENTS && up >= usual * RAISE_SHARE ? [{ r, up, usual, last: last.amountCents }] : [];
+  }).sort((a, c) => c.up - a.up);
+  if (raises[0]) {
+    const { r, up, usual, last } = raises[0];
+    out.push({
+      key: `raise:${r.id}`,
+      kind: "raise",
+      title: `${r.description} subiu ${formatBRL(up)}`,
+      text: `Veio ${formatBRL(last)}, e a média era ${formatBRL(usual)}. Vale conferir a conta ou pedir desconto.`
+    });
+  }
+  const missing = b.saveTargetCents - b.investedThisMonthCents;
+  if (b.incomeCents > 0 && b.saveTargetCents > 0) {
+    if (missing <= 0) {
+      out.push({ key: "saved", kind: "saved", title: `A meta de guardar de ${mes} está cumprida`, text: `Foram ${formatBRL(b.investedThisMonthCents)} para os investimentos.` });
+    } else if (!over) {
+      out.push({
+        key: "save",
+        kind: "save",
+        title: `Faltam ${formatBRL(missing)} para guardar o combinado`,
+        text: "Separar logo que o salário cai funciona melhor do que esperar sobrar."
+      });
+    }
+  }
+  return out;
+}
+
+// src/core/cashAhead.ts
+var HORIZON_DAYS = 35;
+var LATE_EXPENSE_DAYS = 30;
+var LATE_INCOME_DAYS = 5;
+var invoiceLeftCents = (v) => v.dueCents + v.projectedCents - v.postedCents;
+function cashAhead(d) {
+  const { y, m } = isoParts(d.today);
+  const until = addDaysISO(d.today, HORIZON_DAYS);
+  const events = [];
+  const add = (e) => {
+    if (e.cents !== 0 && e.dateISO <= until) events.push({ ...e, key: `${e.source}:${e.id}:${e.dateISO}`, late: e.dateISO < d.today });
+  };
+  for (let o = -2; o <= 2; o += 1) {
+    const ref = new Date(y, m + o, 1);
+    const month = ref.getMonth();
+    const year = ref.getFullYear();
+    for (const card of cards(d)) {
+      const v = computeInvoiceView(d, card.id, month, year);
+      add({ source: "invoice", id: card.id, month, year, label: `Fatura ${accountLabel(card)}`, dateISO: v.dueISO, cents: -invoiceLeftCents(v) });
+    }
+    for (const occ of recurrenceOccurrences(d, month, year)) {
+      if (occ.status === "paid" || occ.onCard) continue;
+      const income = occ.recurrence.kind === "income";
+      if (occ.dueDateISO < addDaysISO(d.today, -(income ? LATE_INCOME_DAYS : LATE_EXPENSE_DAYS))) continue;
+      add({
+        source: "fixo",
+        id: occ.recurrence.id,
+        month,
+        year,
+        label: occ.recurrence.description,
+        dateISO: occ.dueDateISO,
+        cents: income ? occ.amountCents : -occ.amountCents
+      });
+    }
+  }
+  const cardIds = new Set(cards(d).map((c) => c.id));
+  for (const t of d.transactions) {
+    if (t.status !== "pending" || t.kind !== "expense" || t.recurrenceId || cardIds.has(t.accountId) || t.date < d.today) continue;
+    add({
+      source: "scheduled",
+      id: t.id,
+      month: t.refMonth - 1,
+      year: t.refYear,
+      label: t.description || "Débito agendado",
+      dateISO: t.date,
+      cents: -t.amountCents
+    });
+  }
+  events.sort((a, b) => a.dateISO.localeCompare(b.dateISO) || a.cents - b.cents);
+  const startCents = cashBalanceCents(d);
+  let balance = startCents;
+  let freeCents = startCents;
+  let tightest = 0;
+  events.forEach((e, i) => {
+    balance += e.cents;
+    if (balance < freeCents) {
+      freeCents = balance;
+      tightest = i + 1;
+    }
+  });
+  const next = events.slice(tightest).find((e) => e.cents > 0) ?? null;
+  return {
+    freeCents,
+    startCents,
+    events: events.slice(0, tightest),
+    next,
+    later: events.slice(tightest).filter((e) => e !== next)
+  };
+}
+
+// src/core/summary.ts
+function monthSummary(d, month, year) {
+  const cardIds = new Set(cards(d).map((c) => c.id));
+  const refTx = d.transactions.filter((t) => t.refMonth === month + 1 && t.refYear === year);
+  const incomeRealizedCents = refTx.filter(incomeFilter(d.accounts)).reduce((s, t) => s + t.amountCents, 0);
+  const directExpenseRealized = refTx.filter((t) => t.kind === "expense" && t.status === "cleared" && !cardIds.has(t.accountId)).reduce((s, t) => s + t.amountCents, 0);
+  let cardBillCents = 0;
+  let cardOpenCents = 0;
+  let cardPaidCents = 0;
+  let projectedCardCents = 0;
+  for (const card of cards(d)) {
+    const v = computeInvoiceView(d, card.id, month, year);
+    cardBillCents += v.totalCents;
+    cardOpenCents += v.dueCents;
+    cardPaidCents += v.totalCents - v.dueCents;
+    projectedCardCents += v.projectedCents - v.postedCents;
+  }
+  const occ = recurrenceOccurrences(d, month, year).filter((o) => o.status !== "paid");
+  const pendingIncomeCents = occ.filter((o) => o.recurrence.kind === "income").reduce((s, o) => s + o.amountCents, 0);
+  const pendingNonCardExpense = occ.filter((o) => o.recurrence.kind === "expense" && !o.onCard).reduce((s, o) => s + o.amountCents, 0);
+  const pendingBoletos = refTx.filter((t) => t.kind === "expense" && t.status === "pending" && !cardIds.has(t.accountId) && !t.recurrenceId).reduce((s, t) => s + t.amountCents, 0);
+  const cashBalance = cashBalanceCents(d);
+  const pendingExpenseCents = pendingNonCardExpense + pendingBoletos + cardOpenCents + projectedCardCents;
+  return {
+    incomeRealizedCents,
+    expenseRealizedCents: directExpenseRealized + cardPaidCents,
+    pendingIncomeCents,
+    pendingExpenseCents,
+    cardBillCents,
+    cardOpenCents,
+    cashBalanceCents: cashBalance
+  };
+}
+
+// src/lib/walletRows.ts
+var mapProfile = (r) => ({
+  id: r.id,
+  name: r.name ?? "",
+  email: r.email,
+  onboarding: r.onboarding ?? {}
+});
+var mapMember = (r) => ({
+  walletId: r.wallet_id,
+  userId: r.user_id,
+  role: r.role,
+  profile: r.profiles ? mapProfile(r.profiles) : void 0
+});
+var mapAccount = (r) => ({
+  id: r.id,
+  walletId: r.wallet_id,
+  name: r.name,
+  kind: r.kind,
+  openingBalanceCents: Number(r.opening_balance_cents ?? 0),
+  closingDay: r.closing_day,
+  dueDay: r.due_day,
+  creditLimitCents: r.credit_limit_cents == null ? null : Number(r.credit_limit_cents),
+  archived: !!r.archived
+});
+var cents = (v) => v == null ? null : Number(v);
+var mapBankRow = (r) => ({
+  connectionId: r.connection_id,
+  accountId: r.account_id ?? null,
+  bankName: r.name ?? "",
+  number: r.number ?? null,
+  ownerId: r.bank_connections?.created_by ?? null,
+  balanceCents: cents(r.balance_cents),
+  limitCents: cents(r.credit_limit_cents),
+  availableCents: cents(r.available_cents),
+  brand: r.card_brand ?? null,
+  level: r.card_level ?? null,
+  importFrom: r.import_from ?? null,
+  syncedAt: r.bank_connections?.last_synced_at ?? null
+});
+var mapCategory = (r) => ({
+  id: r.id,
+  walletId: r.wallet_id,
+  name: r.name,
+  kind: r.kind,
+  icon: r.icon,
+  color: r.color,
+  archived: !!r.archived,
+  budgetGroup: r.budget_group ?? null
+});
+var mapCategoryBudget = (r) => ({
+  id: r.id,
+  walletId: r.wallet_id,
+  categoryId: r.category_id,
+  amountCents: Number(r.amount_cents)
+});
+var mapRecurrence = (r) => ({
+  id: r.id,
+  walletId: r.wallet_id,
+  description: r.description,
+  kind: r.kind,
+  amountCents: Number(r.amount_cents),
+  categoryId: r.category_id,
+  accountId: r.account_id,
+  day: r.day,
+  frequency: r.frequency,
+  startDate: r.start_date,
+  endDate: r.end_date,
+  active: !!r.active,
+  autopay: !!r.autopay,
+  variableAmount: !!r.variable_amount,
+  shared: !!r.shared,
+  installmentsTotal: r.installments_total == null ? null : Number(r.installments_total),
+  installmentsDone: Number(r.installments_done ?? 0),
+  icon: r.icon ?? null
+});
+var mapInvoice = (r) => ({
+  id: r.id,
+  walletId: r.wallet_id,
+  accountId: r.account_id,
+  refMonth: r.ref_month,
+  refYear: r.ref_year,
+  closingDate: r.closing_date,
+  dueDate: r.due_date,
+  status: r.status,
+  paidTransactionId: r.paid_transaction_id,
+  bankTotalCents: r.bank_total_cents == null ? null : Number(r.bank_total_cents),
+  bankPaidCents: r.bank_paid_cents == null ? null : Number(r.bank_paid_cents)
+});
+var mapTransaction = (r) => ({
+  id: r.id,
+  walletId: r.wallet_id,
+  accountId: r.account_id,
+  kind: r.kind,
+  amountCents: Number(r.amount_cents),
+  date: r.date,
+  refMonth: r.ref_month,
+  refYear: r.ref_year,
+  status: r.status,
+  description: r.description ?? "",
+  categoryId: r.category_id,
+  memberId: r.member_id,
+  cardInvoiceId: r.card_invoice_id,
+  recurrenceId: r.recurrence_id,
+  occMonth: r.occ_month ?? null,
+  occYear: r.occ_year ?? null,
+  installmentGroup: r.installment_group,
+  installmentNo: r.installment_no,
+  installmentOf: r.installment_of,
+  transferPeerId: r.transfer_peer_id,
+  transferCredit: !!r.transfer_credit,
+  investMove: !!r.invest_move,
+  budgetGroup: r.budget_group ?? null,
+  fixoDismissed: !!r.recurrence_unlinked_at,
+  categoryChosen: !!r.category_user_at,
+  note: r.note,
+  shared: !!r.shared,
+  createdBy: r.created_by,
+  source: r.source ?? "app",
+  splits: (r.transaction_splits ?? []).map((s) => ({
+    id: s.id,
+    transactionId: s.transaction_id,
+    memberId: s.member_id,
+    shareCents: Number(s.share_cents)
+  }))
+});
+var mapInvestment = (r) => ({
+  id: r.id,
+  walletId: r.wallet_id,
+  memberId: r.bank_connections?.created_by ?? null,
+  name: r.name,
+  issuer: r.issuer,
+  balanceCents: Number(r.balance_cents),
+  appliedCents: r.applied_cents == null ? null : Number(r.applied_cents),
+  rate: r.rate == null ? null : Number(r.rate),
+  rateType: r.rate_type,
+  fixedAnnualRate: r.fixed_annual_rate == null ? null : Number(r.fixed_annual_rate),
+  purchaseDate: r.purchase_date,
+  dueDate: r.due_date,
+  refreshedAt: r.refreshed_at
+});
+var mapLock = (r) => ({
+  walletId: r.wallet_id,
+  refMonth: r.ref_month,
+  refYear: r.ref_year,
+  lockedBy: r.locked_by,
+  lockedAt: r.locked_at
+});
+function toFinanceData(rows, today) {
+  return {
+    members: rows.members.map(mapMember),
+    accounts: attachBanks(rows.accounts.map(mapAccount), (rows.bankAccounts ?? []).map(mapBankRow)),
+    categories: rows.categories.map(mapCategory),
+    categoryBudgets: rows.categoryBudgets.map(mapCategoryBudget),
+    recurrences: rows.recurrences.map(mapRecurrence),
+    invoices: rows.invoices.map(mapInvoice),
+    transactions: rows.transactions.map(mapTransaction),
+    investments: rows.investments.map(mapInvestment),
+    periodLocks: rows.periodLocks.map(mapLock),
+    saveGoalCents: rows.settings?.save_goal_cents ?? null,
+    today
+  };
+}
+export {
+  accountBalanceCents,
+  accountLabel,
+  advice,
+  cards,
+  cashAhead,
+  categoriesFor,
+  computeBudget,
+  computeInvoiceView,
+  looseCents,
+  looseSpending,
+  monthSummary,
+  perDayText,
+  recurrenceOccurrences,
+  spendingAccounts,
+  toFinanceData
+};

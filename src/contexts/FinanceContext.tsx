@@ -7,6 +7,7 @@ import { selectAll } from '@/lib/selectAll';
 import { spDateISO, todayISO } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
 import { apiFetch } from '@/lib/api';
+import { mapProfile, mapWallet, toFinanceData, type SnapshotRows } from '@/lib/walletRows';
 import * as core from '@/core';
 import { accountBalance, cardCommitted } from '@/core';
 import type {
@@ -20,91 +21,7 @@ import type {
 
 const WALLET_KEY = 'financeapp.walletId';
 
-// ---------------------------------------------------------------------------
-// Mappers (linha do PostgREST → domínio). Sem tipos gerados ainda: `supabase
-// gen types typescript` na Fase 4 substitui o `any` por Database['public'].
-// ---------------------------------------------------------------------------
-/* eslint-disable @typescript-eslint/no-explicit-any */
-const mapProfile = (r: any): Profile => ({
-  id: r.id, name: r.name ?? '', email: r.email, onboarding: r.onboarding ?? {},
-});
-const mapWallet = (r: any): Wallet => ({ id: r.id, name: r.name, baseCurrency: r.base_currency, createdBy: r.created_by });
-const mapMember = (r: any): WalletMember => ({
-  walletId: r.wallet_id, userId: r.user_id, role: r.role,
-  profile: r.profiles ? mapProfile(r.profiles) : undefined,
-});
-const mapAccount = (r: any): Account => ({
-  id: r.id, walletId: r.wallet_id, name: r.name, kind: r.kind,
-  openingBalanceCents: Number(r.opening_balance_cents ?? 0),
-  closingDay: r.closing_day, dueDay: r.due_day,
-  creditLimitCents: r.credit_limit_cents == null ? null : Number(r.credit_limit_cents),
-  archived: !!r.archived,
-});
-const cents = (v: any): number | null => (v == null ? null : Number(v));
-const mapBankRow = (r: any) => ({
-  connectionId: r.connection_id as string, accountId: (r.account_id ?? null) as string | null, bankName: (r.name ?? '') as string,
-  number: r.number ?? null, ownerId: r.bank_connections?.created_by ?? null,
-  balanceCents: cents(r.balance_cents), limitCents: cents(r.credit_limit_cents), availableCents: cents(r.available_cents),
-  brand: r.card_brand ?? null, level: r.card_level ?? null, importFrom: r.import_from ?? null,
-  syncedAt: r.bank_connections?.last_synced_at ?? null,
-});
-const mapCategory = (r: any): Category => ({
-  id: r.id, walletId: r.wallet_id, name: r.name, kind: r.kind, icon: r.icon, color: r.color, archived: !!r.archived,
-  budgetGroup: r.budget_group ?? null,
-});
-const mapCategoryBudget = (r: any): CategoryBudget => ({
-  id: r.id, walletId: r.wallet_id, categoryId: r.category_id, amountCents: Number(r.amount_cents),
-});
-const mapRecurrence = (r: any): Recurrence => ({
-  id: r.id, walletId: r.wallet_id, description: r.description, kind: r.kind,
-  amountCents: Number(r.amount_cents), categoryId: r.category_id, accountId: r.account_id,
-  day: r.day, frequency: r.frequency, startDate: r.start_date, endDate: r.end_date, active: !!r.active,
-  autopay: !!r.autopay, variableAmount: !!r.variable_amount, shared: !!r.shared,
-  installmentsTotal: r.installments_total == null ? null : Number(r.installments_total),
-  installmentsDone: Number(r.installments_done ?? 0), icon: r.icon ?? null,
-});
-const mapInvoice = (r: any): CardInvoice => ({
-  id: r.id, walletId: r.wallet_id, accountId: r.account_id, refMonth: r.ref_month, refYear: r.ref_year,
-  closingDate: r.closing_date, dueDate: r.due_date, status: r.status, paidTransactionId: r.paid_transaction_id,
-  bankTotalCents: r.bank_total_cents == null ? null : Number(r.bank_total_cents),
-  bankPaidCents: r.bank_paid_cents == null ? null : Number(r.bank_paid_cents),
-});
-const mapTransaction = (r: any): Transaction => ({
-  id: r.id, walletId: r.wallet_id, accountId: r.account_id, kind: r.kind,
-  amountCents: Number(r.amount_cents), date: r.date, refMonth: r.ref_month, refYear: r.ref_year,
-  status: r.status, description: r.description ?? '',
-  categoryId: r.category_id, memberId: r.member_id, cardInvoiceId: r.card_invoice_id, recurrenceId: r.recurrence_id,
-  occMonth: r.occ_month ?? null, occYear: r.occ_year ?? null,
-  installmentGroup: r.installment_group, installmentNo: r.installment_no, installmentOf: r.installment_of,
-  transferPeerId: r.transfer_peer_id, transferCredit: !!r.transfer_credit, investMove: !!r.invest_move, budgetGroup: r.budget_group ?? null,
-  fixoDismissed: !!r.recurrence_unlinked_at,
-  note: r.note, shared: !!r.shared, createdBy: r.created_by, source: r.source ?? 'app',
-  splits: (r.transaction_splits ?? []).map((s: any) => ({
-    id: s.id, transactionId: s.transaction_id, memberId: s.member_id, shareCents: Number(s.share_cents),
-  })),
-});
-const mapInvestment = (r: any): Investment => ({
-  id: r.id, walletId: r.wallet_id, memberId: r.bank_connections?.created_by ?? null, name: r.name, issuer: r.issuer,
-  balanceCents: Number(r.balance_cents), appliedCents: r.applied_cents == null ? null : Number(r.applied_cents),
-  rate: r.rate == null ? null : Number(r.rate), rateType: r.rate_type,
-  fixedAnnualRate: r.fixed_annual_rate == null ? null : Number(r.fixed_annual_rate),
-  purchaseDate: r.purchase_date, dueDate: r.due_date, refreshedAt: r.refreshed_at,
-});
-const mapLock = (r: any): PeriodLock => ({
-  walletId: r.wallet_id, refMonth: r.ref_month, refYear: r.ref_year, lockedBy: r.locked_by, lockedAt: r.locked_at,
-});
-/* eslint-enable @typescript-eslint/no-explicit-any */
-
 // --- snapshot da carteira (API própria com fallback pro Supabase direto) ---
-interface SnapshotRows {
-  members: unknown[]; accounts: unknown[]; categories: unknown[]; categoryBudgets: unknown[]; recurrences: unknown[];
-  invoices: unknown[]; transactions: unknown[]; investments: unknown[];
-  /** ausente quando a API publicada ainda é a versão anterior */
-  bankAccounts?: unknown[];
-  settings?: { save_goal_cents?: number | null } | null;
-  periodLocks: unknown[]; locksError?: string;
-}
-
 async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
   const [m, a, c, cb, rec, inv, tx, i, b, l, s] = await Promise.all([
     supabase.from('wallet_members').select('wallet_id, user_id, role, profiles(id, name, email)').eq('wallet_id', wid),
@@ -248,6 +165,10 @@ interface FinanceApi {
   isPeriodLocked(month: number, year: number): boolean;
   totalInvestedCents(): number;
   budgetSummary(month: number, year: number): BudgetSummary;
+  /** o que vale a pena fazer agora, no mês atual */
+  advice(): core.Advice[];
+  /** gastos do mês que o app não reconheceu, por lugar */
+  looseSpending(month: number, year: number): core.LooseGroup[];
 
   updateProfile(patch: { name: string }): Promise<void>;
   /** Mescla `patch` em profile.onboarding (não substitui o objeto inteiro). */
@@ -262,7 +183,7 @@ interface FinanceApi {
   updateAccount(id: UUID, patch: Partial<NewAccount> & { archived?: boolean }): Promise<void>;
   deleteAccount(id: UUID): Promise<void>;
 
-  addCategory(c: { name: string; kind: CategoryKind; icon?: string; color?: string }): Promise<void>;
+  addCategory(c: { name: string; kind: CategoryKind; icon?: string; color?: string }): Promise<UUID>;
   updateCategory(id: UUID, patch: Partial<{ name: string; icon: string; color: string; archived: boolean; budgetGroup: BudgetGroup | null }>): Promise<void>;
   deleteCategory(id: UUID): Promise<void>;
   /** quanto guardar por mês; null volta pra sugestão (20% da renda fixa) */
@@ -272,6 +193,8 @@ interface FinanceApi {
   /** tira o limite: a categoria volta a se comparar com o normal dela */
   clearCategoryBudget(categoryId: UUID): Promise<void>;
 
+  /** diz o que são vários gastos de uma vez; a tela muda na hora */
+  categorize(ids: UUID[], categoryId: UUID): Promise<void>;
   updateTransaction(id: UUID, patch: Partial<NewTransaction>): Promise<void>;
   deleteTransaction(id: UUID): Promise<void>;
   /** `realAmountCents` = valor conferido (banco/fatura real), se diferente da soma dos lançamentos — cria um ajuste automático pela diferença. */
@@ -369,16 +292,17 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     const rows = await fetchWalletSnapshot(wid);
     if (rows.locksError) console.warn('[finance] period_locks indisponível (rode a migration 2):', rows.locksError);
 
-    setMembers(rows.members.map(mapMember));
-    setAccounts(core.attachBanks(rows.accounts.map(mapAccount), (rows.bankAccounts ?? []).map(mapBankRow)));
-    setCategories(rows.categories.map(mapCategory));
-    setCategoryBudgets(rows.categoryBudgets.map(mapCategoryBudget));
-    setRecurrences(rows.recurrences.map(mapRecurrence));
-    setInvoices(rows.invoices.map(mapInvoice));
-    setTransactions(rows.transactions.map(mapTransaction));
-    setInvestments(rows.investments.map(mapInvestment));
-    setPeriodLocks(rows.periodLocks.map(mapLock));
-    setSaveGoalCents(rows.settings?.save_goal_cents ?? null);
+    const d = toFinanceData(rows, '');
+    setMembers(d.members);
+    setAccounts(d.accounts);
+    setCategories(d.categories);
+    setCategoryBudgets(d.categoryBudgets);
+    setRecurrences(d.recurrences);
+    setInvoices(d.invoices);
+    setTransactions(d.transactions);
+    setInvestments(d.investments);
+    setPeriodLocks(d.periodLocks);
+    setSaveGoalCents(d.saveGoalCents ?? null);
   }, []);
 
   const syncServerClock = useCallback(async () => {
@@ -543,11 +467,12 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   // --- categorias ---------------------------------------------
   const addCategory: FinanceApi['addCategory'] = async (c) => {
     const wid = requireWallet();
-    await apiFetch('/crud', {
+    const { id } = await apiFetch<{ id: UUID }>('/crud', {
       method: 'POST',
       body: JSON.stringify({ resource: 'category', walletId: wid, name: c.name, kind: c.kind, icon: c.icon ?? null, color: c.color ?? null }),
     });
     await reload();
+    return id;
   };
 
   const updateCategory: FinanceApi['updateCategory'] = async (id, patch) => {
@@ -584,6 +509,18 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   };
 
   // --- transações --------------------------------------------
+  const categorize: FinanceApi['categorize'] = async (ids, categoryId) => {
+    const wid = requireWallet();
+    const chosen = new Set(ids);
+    setTransactions((list) => list.map((t) => (chosen.has(t.id) ? { ...t, categoryId, categoryChosen: true } : t)));
+    try {
+      await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'transaction', walletId: wid, ids, categoryId }) });
+    } catch (e) {
+      await reload();
+      throw e;
+    }
+  };
+
   const updateTransaction: FinanceApi['updateTransaction'] = async (id, patch) => {
     const wid = requireWallet();
     await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'transaction', walletId: wid, id, ...patch }) });
@@ -791,6 +728,8 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const timeline = useCallback((horizon: number) => core.timeline(data, horizon), [data]);
   const everydaySpend = useCallback(() => core.everydaySpend(data), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
+  const advice = useCallback(() => core.advice(data), [data]);
+  const looseSpending = useCallback((month: number, year: number) => core.looseSpending(data, month, year), [data]);
   const budgetSummary = useCallback(
     (month: number, year: number): BudgetSummary => core.computeBudget(data, month, year), [data],
   );
@@ -808,11 +747,11 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     invoiceView, recurrenceOccurrences, amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor,
     timeline, everydaySpend,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
-    totalInvestedCents, budgetSummary,
+    totalInvestedCents, budgetSummary, advice, looseSpending,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
     addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget, setSaveGoal,
-    updateTransaction, deleteTransaction,
+    categorize, updateTransaction, deleteTransaction,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,
     addRecurrence, updateRecurrence, deleteRecurrence,
     markRecurrenceOccurrence, setRecurrenceOccurrenceAmount, unmarkRecurrenceOccurrence, linkRecurrenceTx, dismissFixoQuestion,

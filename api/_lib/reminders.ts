@@ -1,8 +1,11 @@
-// Rotina diária: monta o lembrete das contas fixas de saída em aberto.
+// Rotina diária: monta o lembrete das contas fixas de saída em aberto e, depois dele, o
+// resumo da semana e os avisos do orçamento (insights.ts).
 // NÃO lança nada sozinho (débito automático é só informativo). Idempotente
 // via notification_log (um lembrete por conta por dia).
 import { admin } from './supabaseAdmin.js';
-import { sendMessage, type InlineButton } from './telegram.js';
+import { escapeHtml, sendMessage, type InlineButton } from './telegram.js';
+import { insightsFor } from './insights.js';
+import type { BotMessage } from './plan.js';
 import { loadWalletBundle, occurrenceTx, type RecurrenceRow } from './finance.js';
 import { dayOfMonthISO, isoParts, recurrenceDueISO, formatBRL } from './shared.js';
 
@@ -10,6 +13,7 @@ export interface RunSummary {
   walletsChecked: number;
   messagesSent: number;
   lembretes: number;
+  avisos: number;
   erros: string[];
 }
 
@@ -38,7 +42,7 @@ function inWindow(r: RecurrenceRow, mStart: string, mEnd: string, m: number, y: 
 
 export async function runReminders(todayISO: string): Promise<RunSummary> {
   const db = admin();
-  const summary: RunSummary = { walletsChecked: 0, messagesSent: 0, lembretes: 0, erros: [] };
+  const summary: RunSummary = { walletsChecked: 0, messagesSent: 0, lembretes: 0, avisos: 0, erros: [] };
 
   const { data: links, error } = await db.from('chat_links').select('provider, external_id, wallet_id');
   if (error) throw error;
@@ -58,6 +62,17 @@ export async function runReminders(todayISO: string): Promise<RunSummary> {
 
   for (const [walletId, chats] of byWallet) {
     summary.walletsChecked += 1;
+    const send = async (message: BotMessage) => {
+      for (const c of chats) {
+        if (c.provider !== 'telegram') continue;
+        try {
+          await sendMessage(c.external_id, message.text, message.buttons?.length ? message.buttons : undefined);
+          summary.messagesSent += 1;
+        } catch (e) {
+          summary.erros.push(`send ${c.external_id}: ${(e as Error).message}`);
+        }
+      }
+    };
     try {
       const bundle = await loadWalletBundle(walletId);
       const expenses = bundle.recurrences.filter((r) => r.kind === 'expense' && inWindow(r, mStart, mEnd, m, y));
@@ -76,38 +91,34 @@ export async function runReminders(todayISO: string): Promise<RunSummary> {
         summary.lembretes += 1;
       }
 
-      if (due.length === 0) continue;
-
-      const lines = ['🔔 <b>Contas a pagar</b>'];
-      const buttons: InlineButton[][] = [];
-      for (const d of due) {
-        const atraso = recurrenceDueISO(y, m, d.rec.day) < todayISO ? ' (em atraso)' : '';
-        const diaTxt = d.rec.day <= 0 ? 'no último dia' : `dia ${d.rec.day}`;
-        const auto = d.rec.autopay ? ' · débito automático' : '';
-        lines.push(`• ${escapeHtml(d.rec.description)} — <b>${formatBRL(d.amount)}</b> · vence ${diaTxt}${auto}${atraso}`);
-        if (buttons.length < 8) {
-          buttons.push([{ text: `✅ Paguei: ${d.rec.description}`.slice(0, 60), callback_data: `pay:${d.rec.id}:${refMonth}:${y}` }]);
+      if (due.length > 0) {
+        const lines = ['🔔 <b>Contas a pagar</b>'];
+        const buttons: InlineButton[][] = [];
+        for (const d of due) {
+          const atraso = recurrenceDueISO(y, m, d.rec.day) < todayISO ? ' (em atraso)' : '';
+          const diaTxt = d.rec.day <= 0 ? 'no último dia' : `dia ${d.rec.day}`;
+          const auto = d.rec.autopay ? ' · débito automático' : '';
+          lines.push(`• ${escapeHtml(d.rec.description)} — <b>${formatBRL(d.amount)}</b> · vence ${diaTxt}${auto}${atraso}`);
+          if (buttons.length < 8) {
+            buttons.push([{ text: `✅ Paguei: ${d.rec.description}`.slice(0, 60), callback_data: `pay:${d.rec.id}:${refMonth}:${y}` }]);
+          }
         }
-      }
-
-      const text = lines.join('\n');
-      for (const c of chats) {
-        if (c.provider !== 'telegram') continue;
-        try {
-          await sendMessage(c.external_id, text, buttons.length ? buttons : undefined);
-          summary.messagesSent += 1;
-        } catch (e) {
-          summary.erros.push(`send ${c.external_id}: ${(e as Error).message}`);
-        }
+        await send({ text: lines.join('\n'), buttons });
       }
     } catch (e) {
       summary.erros.push(`wallet ${walletId}: ${(e as Error).message}`);
     }
+
+    // à parte: uma falha aqui não pode levar junto o lembrete das contas
+    try {
+      for (const message of await insightsFor(db, walletId, todayISO)) {
+        await send(message);
+        summary.avisos += 1;
+      }
+    } catch (e) {
+      summary.erros.push(`avisos ${walletId}: ${(e as Error).message}`);
+    }
   }
 
   return summary;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

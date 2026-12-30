@@ -158,6 +158,8 @@ export interface Transaction {
   status: TxStatus;
   description: string;
   categoryId?: UUID | null;
+  /** alguém escolheu a categoria; false = o app decidiu sozinho */
+  categoryChosen?: boolean;
   /** quem pagou / recebeu */
   memberId?: UUID | null;
   cardInvoiceId?: UUID | null;
