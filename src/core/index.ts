@@ -14,6 +14,8 @@ export { computeInvoiceView, cardNow } from './invoices';
 export { attachBanks, bankKey, accountLabel, BANK_NAME } from './banks';
 export type { BankKey } from './banks';
 export { recurrenceOccurrences } from './recurrences';
+export { amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor } from './fixos';
+export type { AmountSuggestion, FixoQuestion } from './fixos';
 export { monthSummary } from './summary';
 export { cashAhead } from './cashAhead';
 export type { CashAhead, CashEvent } from './cashAhead';
@@ -24,6 +26,7 @@ export {
   spendByMember, jointSpendCents, unassignedSpendCents,
   whoOf, whoPatch, WHO_JOINT, WHO_NONE,
 } from './members';
+export type { WhoOf } from './members';
 export { totalInvestedCents, investmentTitle, investmentRate } from './investments';
 export { isPeriodLocked } from './guards';
 export { spendFilter, spendTx } from './spending';

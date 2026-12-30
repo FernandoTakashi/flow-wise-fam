@@ -28,7 +28,7 @@ export interface ProjectionRow {
 /**
  * Média mensal do gasto que não é fixo nem parcela, nos últimos 3 meses completos.
  * No cartão vale o mês da COMPRA: a fatura do mês em que a importação começou vem
- * incompleta. Parcelas ficam fora porque as futuras já estão lançadas nas faturas.
+ * incompleta. Parcelas ficam fora porque as futuras já estão nas faturas.
  */
 export function everydaySpend(d: FinanceData): EverydaySpend {
   const cardIds = new Set(d.accounts.filter((a) => a.kind === 'card').map((a) => a.id));

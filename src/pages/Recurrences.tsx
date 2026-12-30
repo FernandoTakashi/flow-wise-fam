@@ -4,41 +4,49 @@ import { useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Field, RowSelect } from '@/components/Field';
-import { FixoSheet, type FixoRef } from '@/components/FixoSheet';
+import { Field } from '@/components/Field';
+import { FixoIcon } from '@/components/FixoIcon';
+import { FixoQuestions } from '@/components/FixoQuestions';
+import { FixoSheet, FixoSuggestion, type FixoRef } from '@/components/FixoSheet';
+import { fixoHow, fixoWhen } from '@/components/fixoText';
 import { MoneyInput } from '@/components/MoneyInput';
 import { EmptyState, PageHeader, PageLoading } from '@/components/PageHeader';
-import { H2, Row } from '@/components/Row';
+import { RowSelect } from '@/components/Picker';
+import { H2 } from '@/components/Row';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
-import { accountLabel, bankKey, type OccurrenceView } from '@/core';
-import { dayOfMonthISO, formatDayMonthShort } from '@/lib/dates';
+import { useAccountOption, useAccountTitle, useCategoryOptions } from '@/hooks/use-options';
+import { FALLBACK_ICON, iconFor, ICONS } from '@/lib/icons';
+import { addDaysISO, dayOfMonthISO, formatDayMonthShort } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { CategoryKind, Recurrence } from '@/types';
+
+/** janela do "está chegando" */
+const SOON_DAYS = 10;
 
 interface FormState {
   description: string; kind: CategoryKind; amountCents: number;
   categoryId: string; accountId: string; day: string;
   autopay: boolean; variableAmount: boolean; shared: boolean;
-  installmentsTotal: string; installmentsDone: string;
+  installmentsTotal: string; installmentsDone: string; icon: string;
 }
 const EMPTY: FormState = {
   description: '', kind: 'expense', amountCents: 0, categoryId: '', accountId: '',
-  day: '5', autopay: false, variableAmount: false, shared: false, installmentsTotal: '', installmentsDone: '0',
+  day: '5', autopay: false, variableAmount: false, shared: false, installmentsTotal: '', installmentsDone: '0', icon: '',
 };
 const formOf = (r: Recurrence): FormState => ({
   description: r.description, kind: r.kind, amountCents: r.amountCents,
   categoryId: r.categoryId ?? '', accountId: r.accountId ?? '',
   day: String(r.day), autopay: r.autopay, variableAmount: r.variableAmount, shared: r.shared,
-  installmentsTotal: r.installmentsTotal ? String(r.installmentsTotal) : '', installmentsDone: String(r.installmentsDone ?? 0),
+  installmentsTotal: r.installmentsTotal ? String(r.installmentsTotal) : '', installmentsDone: String(r.installmentsDone ?? 0), icon: r.icon ?? '',
 });
 
 export default function Recurrences() {
-  const { loading, today, selectedMonth, recurrences, recurrenceOccurrences, accounts, isPeriodLocked } = useFinance();
+  const { loading, today, selectedMonth, recurrences, recurrenceOccurrences, isPeriodLocked, amountSuggestion } = useFinance();
   const { month, year } = selectedMonth;
   const [params, setParams] = useSearchParams();
   const [fixo, setFixo] = useState<FixoRef | null>(null);
@@ -54,48 +62,64 @@ export default function Recurrences() {
     setParams({}, { replace: true });
   }, [editId, loading, recurrences, setParams]);
 
-  const { bills, incomes } = useMemo(() => {
-    const all = recurrenceOccurrences(month, year).sort((a, b) =>
-      Number(a.status === 'paid') - Number(b.status === 'paid') || a.dueDateISO.localeCompare(b.dueDateISO));
-    return { bills: all.filter((o) => o.recurrence.kind === 'expense'), incomes: all.filter((o) => o.recurrence.kind === 'income') };
-  }, [recurrenceOccurrences, month, year]);
+  const current = today.slice(0, 7) === `${year}-${String(month + 1).padStart(2, '0')}`;
+  const { bills, incomes, groups } = useMemo(() => {
+    const of = (m: number, y: number): FixoRef[] => recurrenceOccurrences(m, y).map((occ) => ({ occ, month: m, year: y }));
+    const all = of(month, year).sort((x, y) => x.occ.dueDateISO.localeCompare(y.occ.dueDateISO));
+    const kind = (k: CategoryKind) => all.filter((f) => f.occ.recurrence.kind === k);
+    const soon = addDaysISO(today, SOON_DAYS);
+    const next = new Date(year, month + 1, 1);
+    // o que vence na virada do mês já aparece, senão a pessoa só lembra depois
+    const ahead = current ? of(next.getMonth(), next.getFullYear()).filter((f) => f.occ.recurrence.kind === 'expense' && f.occ.dueDateISO <= soon) : [];
+    const open = [...kind('expense'), ...ahead].filter((f) => f.occ.status !== 'paid');
+    const mine = open.filter((f) => !f.occ.onCard);
+    return {
+      bills: kind('expense'), incomes: kind('income'),
+      groups: [
+        { title: 'Atrasadas', items: mine.filter((f) => f.occ.dueDateISO < today) },
+        { title: `Vencem em até ${SOON_DAYS} dias`, items: mine.filter((f) => f.occ.dueDateISO >= today && f.occ.dueDateISO <= soon) },
+        { title: current ? 'Mais pra frente' : 'A pagar', items: mine.filter((f) => f.occ.dueDateISO > soon) },
+        { title: 'Entram sozinhas na fatura', items: open.filter((f) => f.occ.onCard) },
+        { title: 'Entradas', items: kind('income').sort((x, y) => Number(x.occ.status === 'paid') - Number(y.occ.status === 'paid')) },
+        { title: 'Pagas', items: kind('expense').filter((f) => f.occ.status === 'paid') },
+      ].filter((g) => g.items.length > 0),
+    };
+  }, [recurrenceOccurrences, month, year, today, current]);
 
   if (loading) return <PageLoading />;
   const locked = isPeriodLocked(month, year);
-  const accountOf = (id?: string | null) => accounts.find((a) => a.id === id);
-
-  const list = (title: string, items: OccurrenceView[]) => {
-    if (items.length === 0) return null;
-    const open = items.filter((o) => o.status !== 'paid').reduce((s, o) => s + o.amountCents, 0);
-    return (
-      <section>
-        <H2 aside={formatBRL(items.reduce((s, o) => s + o.amountCents, 0))}>{title}</H2>
-        <p className="mb-1 text-[15px] text-muted-foreground">{open > 0 ? `Falta ${formatBRL(open)}` : 'Tudo resolvido neste mês'}</p>
-        {items.map((o) => {
-          const income = o.recurrence.kind === 'income'; const paid = o.status === 'paid';
-          const account = accountOf(o.recurrence.accountId);
-          const bank = account ? bankKey(account) : 'outro';
-          const late = !paid && !o.onCard && o.dueDateISO < today;
-          const state = !paid ? `${income ? (late ? 'era pra entrar' : 'entra') : late ? 'venceu' : 'vence'} ${formatDayMonthShort(o.dueDateISO)}`
-            : o.amountCents === 0 ? 'não teve' : income ? 'recebido' : o.onCard ? 'na fatura' : 'pago';
-          return (
-            <Row key={o.recurrence.id} bank={bank === 'outro' ? undefined : bank} name={o.recurrence.description}
-              sub={[state, o.installmentsTotal && o.installmentNo != null && `${o.installmentNo} de ${o.installmentsTotal}`].filter(Boolean).join(', ')}
-              late={late} extra={paid && <Check aria-hidden="true" className="h-5 w-5 shrink-0 text-good" />}
-              tone={paid ? 'soft' : income ? 'in' : undefined} value={formatBRL(o.amountCents)}
-              onClick={() => setFixo({ occ: o, month, year })} />
-          );
-        })}
-      </section>
-    );
-  };
+  const sum = (list: FixoRef[]) => list.reduce((s, f) => s + f.occ.amountCents, 0);
+  const paid = bills.filter((f) => f.occ.status === 'paid');
+  const left = sum(bills) - sum(paid);
+  const changed = recurrences.filter((r) => r.active && (!r.endDate || r.endDate >= today) && amountSuggestion(r));
 
   return (
     <div className="mx-auto lg:max-w-[720px]">
       <PageHeader title="Contas fixas" month action={!locked && <Button size="sm" onClick={() => setForm({ rec: null })}>Nova</Button>} />
       {bills.length + incomes.length === 0 && <EmptyState title="Nenhuma conta fixa neste mês" hint="Salário, aluguel, assinaturas: o que se repete todo mês." />}
-      {list('Saídas', bills)}
-      {list('Entradas', incomes)}
+      {bills.length > 0 && (
+        <section className="mt-2">
+          <p className="font-semibold">{left > 0 ? 'Falta pagar' : 'Tudo pago'}</p>
+          <div className="font-display text-[40px] font-bold leading-tight tracking-[-0.03em]">{formatBRL(left > 0 ? left : sum(paid))}</div>
+          <div className="mt-3 flex gap-1" role="img" aria-label={`${paid.length} de ${bills.length} pagas`}>
+            {bills.map((f, i) => <span key={f.occ.recurrence.id} className={cn('h-2 flex-1 rounded', i < paid.length ? 'bg-good' : 'bg-border')} />)}
+          </div>
+          <p className="mt-2 text-[15px] text-muted-foreground">{paid.length} de {bills.length} pagas, {formatBRL(sum(bills))} no mês</p>
+        </section>
+      )}
+      {current && <FixoQuestions className="mt-6" />}
+      {groups.map(({ title, items }) => (
+        <section key={title}>
+          <H2 aside={formatBRL(sum(items))}>{title}</H2>
+          {items.map((f) => <FixoRow key={`${f.occ.recurrence.id}${f.month}`} fixo={f} onClick={() => setFixo(f)} />)}
+        </section>
+      ))}
+      {changed.length > 0 && !locked && (
+        <section>
+          <H2>O valor mudou?</H2>
+          {changed.map((r) => <FixoSuggestion key={r.id} rec={r} named />)}
+        </section>
+      )}
 
       <FixoSheet fixo={fixo} onClose={() => setFixo(null)} />
       <Sheet open={!!form} onClose={() => setForm(null)} title={form?.rec ? 'Editar conta fixa' : 'Nova conta fixa'}>
@@ -105,9 +129,35 @@ export default function Recurrences() {
   );
 }
 
+/** O que é, como se paga, quanto e em quantos dias. */
+function FixoRow({ fixo: { occ: o }, onClick }: { fixo: FixoRef; onClick: () => void }) {
+  const { today } = useFinance();
+  const accountTitle = useAccountTitle();
+  const income = o.recurrence.kind === 'income'; const paid = o.status === 'paid';
+  const late = !paid && !o.onCard && o.dueDateISO < today;
+  const near = !paid && !income && !o.onCard && !late && o.dueDateISO <= addDaysISO(today, 1);
+  const parcel = o.installmentsTotal && o.installmentNo != null ? `, ${o.installmentNo} de ${o.installmentsTotal}` : '';
+  const state = o.amountCents === 0 ? 'não teve' : income ? 'recebido' : o.onCard ? 'na fatura' : 'pago';
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-[13px] border-b border-border py-[13px] text-left transition-colors active:bg-muted/70 lg:hover:bg-muted/50">
+      <FixoIcon rec={o.recurrence} className={cn('h-[44px] w-[44px] rounded-[14px]', paid && 'opacity-60')} />
+      <span className="min-w-0 flex-1">
+        <span className={cn('block truncate font-semibold', paid && 'text-muted-foreground')}>{o.recurrence.description}</span>
+        <span className="block text-[14px] leading-snug text-muted-foreground">{formatDayMonthShort(o.dueDateISO)}, {fixoHow(o, accountTitle)}{parcel}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className={cn('block font-semibold', paid ? 'text-muted-foreground' : income && 'text-good')}>{formatBRL(o.amountCents)}</span>
+        <span className={cn('flex items-center justify-end gap-1 text-[14px]', late || near ? 'font-semibold text-bad' : 'text-muted-foreground')}>
+          {paid && <Check aria-hidden="true" className="h-4 w-4 text-good" />}{paid ? state : fixoWhen(o.dueDateISO, today)}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 function RecurrenceForm({ rec: editing, close }: { rec: Recurrence | null; close: () => void }) {
   const {
-    selectedMonth: { month, year }, spendingAccounts, cards, activeCategories, members,
+    selectedMonth: { month, year }, spendingAccounts, cards, members, categoryName,
     addRecurrence, updateRecurrence, deleteRecurrence,
   } = useFinance();
   const { toast } = useToast();
@@ -115,6 +165,8 @@ function RecurrenceForm({ rec: editing, close }: { rec: Recurrence | null; close
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
   const expense = form.kind === 'expense';
+  const accountOption = useAccountOption();
+  const categories = useCategoryOptions(form.kind);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,6 +194,8 @@ function RecurrenceForm({ rec: editing, close }: { rec: Recurrence | null; close
       shared: form.kind === 'expense' && members.length > 1 && form.shared,
       installmentsTotal: totalParc,
       installmentsDone: totalParc != null ? doneParc : 0,
+      // só vai quando mudou: o ícone é detalhe, não pode impedir de salvar o resto
+      ...(form.icon !== (editing?.icon ?? '') ? { icon: form.icon || null } : {}),
     };
     try {
       if (editing) {
@@ -161,10 +215,12 @@ function RecurrenceForm({ rec: editing, close }: { rec: Recurrence | null; close
   const total = parseInt(form.installmentsTotal, 10) || 0;
   const left = Math.max(0, total - (parseInt(form.installmentsDone, 10) || 0));
   const accountOptions = [
-    { value: '', label: expense ? 'Escolher' : 'Qualquer conta' },
-    ...(expense ? cards : []).map((a) => ({ value: a.id, label: `Cartão ${accountLabel(a)}` })),
-    ...spendingAccounts.map((a) => ({ value: a.id, label: a.name })),
+    ...(expense ? [] : [{ value: '', label: 'Qualquer conta' }]),
+    ...spendingAccounts.map(accountOption),
+    ...(expense ? cards : []).map(accountOption),
   ];
+  const auto = iconFor(form.description, null, form.categoryId ? categoryName(form.categoryId) : '');
+  const AutoIcon = auto?.Icon ?? FALLBACK_ICON[form.kind];
 
   return (
     <form onSubmit={submit} className="space-y-5 pt-2">
@@ -187,8 +243,9 @@ function RecurrenceForm({ rec: editing, close }: { rec: Recurrence | null; close
       <div>
         <Toggle label="No último dia do mês" checked={form.day === '0'} onChange={(v) => set({ day: v ? '0' : '5' })} />
         <RowSelect label={expense ? 'Paga com' : 'Entra em'} value={form.accountId} options={accountOptions} onChange={(v) => set({ accountId: v })} />
-        <RowSelect label="Categoria" value={form.categoryId} onChange={(v) => set({ categoryId: v })}
-          options={[{ value: '', label: 'Sem categoria' }, ...activeCategories.filter((c) => c.kind === form.kind).map((c) => ({ value: c.id, label: c.name }))]} />
+        <RowSelect grid label="Categoria" value={form.categoryId} onChange={(v) => set({ categoryId: v })} options={categories} />
+        <RowSelect grid label="Ícone" value={form.icon} onChange={(v) => set({ icon: v })}
+          options={[{ value: '', label: 'Pelo nome', icon: <AutoIcon className="h-6 w-6" /> }, ...ICONS.map(({ key, label, Icon }) => ({ value: key, label, icon: <Icon className="h-6 w-6" /> }))]} />
         <Toggle label="O valor muda todo mês" checked={form.variableAmount} onChange={(v) => set({ variableAmount: v })} />
         {expense && <Toggle label="Débito automático" checked={form.autopay} onChange={(v) => set({ autopay: v })} />}
         {expense && members.length > 1 && <Toggle label="Gasto dos dois" checked={form.shared} onChange={(v) => set({ shared: v })} />}

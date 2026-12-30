@@ -320,7 +320,8 @@ async function linkOccurrenceToImported(
   if (upErr) throw upErr;
 
   // aprende a regra na primeira ligação: os próximos meses a importação liga sozinha
-  const rule = matchTextFrom(String(pick.description ?? ''));
+  // Pix pra uma pessoa não ensina nada: ela pode receber por outros motivos
+  const rule = /\bpix\b|transfer/i.test(String(pick.description ?? '')) ? null : matchTextFrom(String(pick.description ?? ''));
   if (rule) {
     await db.from('recurrences').update({ match_text: rule }).eq('id', rec.id);
   }
@@ -331,6 +332,44 @@ const addDaysISO = (iso: string, days: number): string => {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 };
+
+/**
+ * Liga à conta fixa o lançamento do banco que a pessoa apontou. Não cria regra: quem
+ * recebeu hoje pode receber amanhã por outro motivo.
+ */
+export async function linkOccurrence(
+  walletId: string, rec: RecurrenceRow, month: number, year: number, transactionId: string,
+): Promise<void> {
+  const db = admin();
+  const tx = await db.from('transactions').select('id, kind, recurrence_id, category_user_at, shared')
+    .eq('id', transactionId).eq('wallet_id', walletId).eq('source', 'import').maybeSingle();
+  if (tx.error) throw tx.error;
+  if (!tx.data) throw new Error('Lançamento não encontrado.');
+  if (tx.data.kind !== rec.kind) throw new Error('Este lançamento é de outro tipo.');
+  if (tx.data.recurrence_id) throw new Error('Este lançamento já é de outra conta fixa.');
+  const there = await db.from('transactions').select('id, source, amount_cents')
+    .eq('wallet_id', walletId).eq('recurrence_id', rec.id).eq('occ_month', month + 1).eq('occ_year', year);
+  if (there.error) throw there.error;
+  if ((there.data ?? []).some((t) => t.source === 'import')) throw new Error(`${rec.description} já tem um lançamento neste mês.`);
+  // "não teve" ou valor informado antes: dá lugar ao lançamento de verdade
+  for (const t of there.data ?? []) {
+    const del = await db.from('transactions').delete().eq('id', t.id);
+    if (del.error) throw del.error;
+  }
+  const upd = await db.from('transactions').update({
+    recurrence_id: rec.id, occ_month: month + 1, occ_year: year, recurrence_unlinked_at: null,
+    ...(rec.kind === 'expense' && rec.shared ? { shared: true } : {}),
+    ...(tx.data.category_user_at || !rec.category_id ? {} : { category_id: rec.category_id }),
+  }).eq('id', transactionId);
+  if (upd.error) throw upd.error;
+}
+
+/** "Este Pix é o aluguel?" — não: o app não pergunta nem liga este lançamento de novo. */
+export async function dismissFixo(walletId: string, transactionId: string): Promise<void> {
+  const { error } = await admin().from('transactions').update({ recurrence_unlinked_at: new Date().toISOString() })
+    .eq('id', transactionId).eq('wallet_id', walletId).is('recurrence_id', null);
+  if (error) throw error;
+}
 
 /** Existe alguma transação (pendente ou não) para a ocorrência deste mês? */
 export async function occurrenceTx(
@@ -513,7 +552,7 @@ export interface RecurrenceInput {
   categoryId?: string | null; accountId?: string | null; day: number;
   startDate: string; endDate?: string | null;
   autopay?: boolean; variableAmount?: boolean; shared?: boolean;
-  installmentsTotal?: number | null; installmentsDone?: number;
+  installmentsTotal?: number | null; installmentsDone?: number; icon?: string | null;
 }
 
 /** Cria um fixo (recorrência). Espelha addRecurrence do FinanceContext / POST recurrence de api/v1/crud.ts. */
@@ -525,6 +564,7 @@ export async function createRecurrence(walletId: string, input: RecurrenceInput)
     start_date: input.startDate, end_date: input.endDate ?? null,
     autopay: input.autopay ?? false, variable_amount: input.variableAmount ?? false, shared: input.shared ?? false,
     installments_total: input.installmentsTotal ?? null, installments_done: input.installmentsDone ?? 0,
+    ...(input.icon ? { icon: input.icon } : {}),
   });
   if (error) throw error;
 }

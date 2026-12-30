@@ -59,6 +59,12 @@ describe('mapPluggyTx', () => {
     expect(ref('2026-12', { ...visa, closing_day: 13, due_day: 20 })).toEqual({ refMonth: 12, refYear: 2026 });
   });
 
+  it('cartão: sem previsão, vale a fatura publicada em que a parcela entrou', () => {
+    const p = tx({ amount: 100, date: '2026-09-29T15:00:00.000Z', creditCardMetadata: { installmentNumber: 13, totalInstallments: 21, billId: 'b1' } });
+    expect(mapPluggyTx(p, card, '2026-12-29', new Map([['b1', '2026-11-06']])).invoiceRef).toEqual({ refMonth: 10, refYear: 2026 });
+    expect(mapPluggyTx(p, card, '2026-12-29').invoiceRef).toEqual({ refMonth: 9, refYear: 2026 });
+  });
+
   it('cartão: sem previsão de fatura, cai pela data de fechamento', () => {
     const m = mapPluggyTx(tx({ amount: 50, date: '2026-11-30T15:00:00.000Z' }), card);
     expect(m.invoiceRef).toEqual({ refMonth: 12, refYear: 2026 });

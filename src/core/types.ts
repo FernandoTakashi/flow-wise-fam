@@ -50,7 +50,9 @@ export interface InvoiceView {
   invoice: CardInvoice | null;
   status: InvoiceStatus;
   postedCents: number;      // o que já está lançado na fatura
-  projectedCents: number;   // posted + fixos de cartão ainda não lançados
+  /** já no limite usado do cartão, mas o banco ainda não listou (está dentro de posted) */
+  undetailedCents: number;
+  projectedCents: number;   // posted + fixos e parcelas de cartão ainda não lançados
   rows: InvoiceRow[];
   refMonth: number;         // 1-12
   refYear: number;

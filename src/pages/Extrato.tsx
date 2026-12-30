@@ -1,18 +1,19 @@
 // Tudo que se mexeu, conta e cartão juntos, do mais novo pro mais antigo.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { SlidersHorizontal } from 'lucide-react';
+import { CreditCard, Landmark, LayoutGrid, SlidersHorizontal } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { accountLabel, bankKey, whoOf } from '@/core';
+import { SourceStrip } from '@/components/extrato/SourceStrip';
 import { accountTitle } from '@/components/bank/names';
-import { RowSelect } from '@/components/Field';
+import { RowSelect } from '@/components/Picker';
 import { TxSheet } from '@/components/extrato/TxSheet';
 import { EmptyState, PageLoading } from '@/components/PageHeader';
 import { Row } from '@/components/Row';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useWhoOptions } from '@/hooks/use-who-options';
+import { useCategoryOptions, useWhoOptions } from '@/hooks/use-options';
 import { MONTHS_PT } from '@/lib/dates';
 import { cardIdsOf, dayTitle, flowOf, isStatementRow, matches, toCsv } from '@/lib/statement';
 import { merchantName } from '@/lib/merchant';
@@ -27,13 +28,12 @@ type Filter = typeof FILTERS[number];
 
 export default function Extrato() {
   const {
-    loading, today, transactions, accounts, categoryName, activeCategories, memberName,
+    loading, today, transactions, accounts, categoryName, memberName,
   } = useFinance();
   const whoOptions = useWhoOptions();
   const [params, setParams] = useSearchParams();
   const get = (k: Filter) => params.get(k) ?? '';
   const mes = get('mes'); const tipo = get('tipo'); const conta = get('conta'); const categoria = get('categoria'); const quem = get('quem');
-  const where = params.get('onde') ?? '';
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }
@@ -44,11 +44,15 @@ export default function Extrato() {
   const [text, setText] = useState('');
   const query = useDeferredValue(text);
   const [filtering, setFiltering] = useState(false);
+  const categories = useCategoryOptions(tipo === 'entrada' ? 'income' : 'expense', 'Sem categoria', NO_CATEGORY);
   const [openId, setOpenId] = useState<string | null>(params.get('lancamento'));
   const [limit, setLimit] = useState(PAGE);
 
   const cardIds = useMemo(() => cardIdsOf(accounts), [accounts]);
   const accountOf = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const who = useMemo(() => whoOf(accounts), [accounts]);
+  // com uma conta ou cartão escolhido, o lado vem dele
+  const where = conta ? (cardIds.has(conta) ? 'cartao' : 'conta') : params.get('onde') ?? '';
 
   const rows = useMemo(() => {
     const [refYear, refMonth] = mes.split('-').map(Number);
@@ -62,11 +66,11 @@ export default function Extrato() {
       if (tipo === 'entrada' && flow !== 'in') return false;
       if (tipo === 'saida' && flow !== 'out' && flow !== 'refund') return false;
       if (categoria && (t.categoryId ?? NO_CATEGORY) !== categoria) return false;
-      if (quem && (flow === 'move' || whoOf(t) !== quem)) return false;
+      if (quem && (flow === 'move' || who(t) !== quem)) return false;
       const account = accountOf.get(t.accountId);
       return matches(query, [t.description ?? '', merchantName(t.description), account ? accountLabel(account) : '', t.categoryId ? categoryName(t.categoryId) : ''], t.amountCents);
     }).sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, cardIds, accountOf, today, mes, tipo, where, conta, categoria, quem, query, categoryName]);
+  }, [transactions, cardIds, accountOf, today, mes, tipo, where, conta, categoria, quem, who, query, categoryName]);
 
   const totals = useMemo(() => rows.reduce((s, t) => {
     const flow = flowOf(t, cardIds);
@@ -120,7 +124,7 @@ export default function Extrato() {
       const account = accountOf.get(t.accountId); const flow = flowOf(t, cardIds);
       return [
         t.date, `${String(t.refMonth).padStart(2, '0')}/${t.refYear}`, t.description ?? '', t.categoryId ? categoryName(t.categoryId) : '',
-        account ? accountLabel(account) : '', flow === 'move' ? '' : whoOptions.find((o) => o.value === whoOf(t))?.label ?? '',
+        account ? accountLabel(account) : '', flow === 'move' ? '' : whoOptions.find((o) => o.value === who(t))?.label ?? '',
         ((flow === 'out' || (flow === 'move' && !t.transferCredit) ? -t.amountCents : t.amountCents) / 100).toFixed(2).replace('.', ','),
       ];
     }));
@@ -130,8 +134,7 @@ export default function Extrato() {
     URL.revokeObjectURL(url);
   };
 
-  const chips = [{ v: '', label: 'Tudo' }, { v: 'conta', label: 'Conta' }, { v: 'cartao', label: 'Cartão' }];
-  const kind = tipo === 'entrada' ? 'income' : 'expense';
+  const chips = [{ v: '', label: 'Tudo' }, { v: 'conta', label: 'Contas', Icon: Landmark }, { v: 'cartao', label: 'Cartões', Icon: CreditCard }];
   const summary = [totals.out !== 0 && `saiu ${formatBRL(totals.out)}`, totals.in !== 0 && `entrou ${formatBRL(totals.in)}`].filter(Boolean).join(', ');
   const labels = [
     mes && monthOptions.find((o) => o.value === mes)?.label, tipo && (tipo === 'entrada' ? 'Entradas' : 'Saídas'),
@@ -144,16 +147,19 @@ export default function Extrato() {
       <h1 className="mt-3 text-[34px] leading-tight">Extrato</h1>
       <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Buscar loja, pessoa ou valor" aria-label="Buscar no extrato"
         className="mb-3 mt-3.5 rounded-[16px]" />
-      <div className="flex gap-2">
+      <div className="flex gap-1.5">
         {chips.map((c) => (
           <button key={c.v} type="button" aria-pressed={where === c.v} onClick={() => set({ onde: c.v, conta: '' })}
-            className={cn('h-11 rounded-full px-[17px] font-semibold transition-colors', where === c.v ? 'bg-ink text-white' : 'bg-muted')}>{c.label}</button>
+            className={cn('flex h-11 items-center gap-1.5 rounded-full px-3.5 font-semibold transition-colors', where === c.v ? 'bg-ink text-white' : 'bg-muted')}>
+            {c.Icon && <c.Icon aria-hidden="true" className="h-[18px] w-[18px]" />}{c.label}
+          </button>
         ))}
         <button type="button" onClick={() => setFiltering(true)} aria-label={active ? `Filtros, ${active} em uso` : 'Filtros'}
-          className={cn('relative ml-auto flex h-11 w-11 items-center justify-center rounded-full', active ? 'bg-ink text-white' : 'bg-muted')}>
+          className={cn('relative ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full', active ? 'bg-ink text-white' : 'bg-muted')}>
           <SlidersHorizontal className="h-5 w-5" />
         </button>
       </div>
+      {where && <SourceStrip kind={where === 'cartao' ? 'card' : 'account'} value={conta} onPick={(id) => set({ conta: id, onde: where })} />}
       {(active > 0 || query.trim()) && (
         <div className="mt-4 flex items-start justify-between gap-4">
           <p className="text-[15px]">
@@ -174,7 +180,7 @@ export default function Extrato() {
             const bank = account ? bankKey(account) : 'outro';
             const parts = t.installmentOf && t.installmentOf > 1 ? `, ${t.installmentNo} de ${t.installmentOf}` : '';
             return (
-              <Row key={t.id} bank={bank === 'outro' ? undefined : bank} name={merchantName(t.description)} sub={`${describe(t)}${parts}`}
+              <Row key={t.id} bank={bank === 'outro' ? undefined : bank} card={account?.kind === 'card'} name={merchantName(t.description)} sub={`${describe(t)}${parts}`}
                 extra={t.categoryId && <span className="hidden w-[150px] shrink-0 truncate text-[15px] text-muted-foreground lg:block">{categoryName(t.categoryId)}</span>}
                 tone={flow === 'in' || flow === 'refund' ? 'in' : flow === 'move' ? 'soft' : undefined}
                 value={`${flow === 'in' || flow === 'refund' ? '+ ' : ''}${formatBRL(t.amountCents)}`} onClick={() => setOpenId(t.id)} />
@@ -190,10 +196,7 @@ export default function Extrato() {
         <RowSelect label="Mês" value={mes} onChange={(v) => set({ mes: v })} options={[{ value: '', label: 'Todos' }, ...monthOptions]} />
         <RowSelect label="Tipo" value={tipo} onChange={(v) => set({ tipo: v, categoria: '' })}
           options={[{ value: '', label: 'Tudo' }, { value: 'saida', label: 'Saídas' }, { value: 'entrada', label: 'Entradas' }]} />
-        <RowSelect label="Conta ou cartão" value={conta} onChange={(v) => set({ conta: v, onde: '' })}
-          options={[{ value: '', label: 'Todas' }, ...accounts.filter((a) => !a.archived).map((a) => ({ value: a.id, label: accountTitle(a, memberName) }))]} />
-        <RowSelect label="Categoria" value={categoria} onChange={(v) => set({ categoria: v })}
-          options={[{ value: '', label: 'Todas' }, { value: NO_CATEGORY, label: 'Sem categoria' }, ...activeCategories.filter((c) => c.kind === kind).map((c) => ({ value: c.id, label: c.name }))]} />
+        <RowSelect grid label="Categoria" value={categoria} onChange={(v) => set({ categoria: v })} options={[{ value: '', label: 'Todas', icon: <LayoutGrid className="h-6 w-6" /> }, ...categories]} />
         <RowSelect label="Quem gastou" value={quem} onChange={(v) => set({ quem: v })} options={[{ value: '', label: 'Todos' }, ...whoOptions]} />
         <p className="mt-3 text-[14px] text-muted-foreground">Compra no cartão conta no mês da fatura.</p>
         <div className="mt-5 grid gap-2.5">

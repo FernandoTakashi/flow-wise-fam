@@ -9,20 +9,11 @@ import type { Account } from '@/types';
 import { Button } from '@/components/ui/button';
 import { BankLogo } from './BankLogo';
 import { InvoiceDetail } from './InvoiceDetail';
-import { firstName, invoiceAmount, invoiceMonthLabel } from './names';
+import { cardLook, firstName, invoiceAmount, invoiceMonthLabel } from './names';
 import './bank.css';
 
 /** a animação de entrada roda uma vez por abertura do app, não a cada troca de tela */
 let introPlayed = false;
-
-function look(a: Account): string {
-  const bank = bankKey(a);
-  const level = (a.bank?.level ?? '').toUpperCase();
-  if (bank === 'itau') return level === 'BLACK' ? 'itau-black' : 'itau';
-  if (bank === 'nubank') return level === 'PLATINUM' ? 'nubank-platinum' : level === 'BLACK' ? 'nubank-black' : 'nubank';
-  if (bank === 'bradesco') return level === 'BLACK' ? 'bradesco-black' : 'bradesco';
-  return 'outro';
-}
 
 /** `actions` = botões extras do cartão aberto (só cartão que não vem do banco usa). */
 export function CardWallet({ openId, onOpen, actions }: {
@@ -74,7 +65,7 @@ export function CardWallet({ openId, onOpen, actions }: {
       <div className="wallet-stack" data-intro={intro || undefined} data-open={opened ? '' : undefined}
         style={{ '--n': list.length, ...(opened ? { height: `calc(var(--h) + ${panelH + 28}px)` } : {}) } as CSSProperties}>
         {list.map(({ card, now }, i) => (
-          <button key={card.id} type="button" className="bank-card" data-look={look(card)} style={{ '--i': i } as CSSProperties}
+          <button key={card.id} type="button" className="bank-card" data-look={cardLook(card)} style={{ '--i': i } as CSSProperties}
             aria-expanded={openedId === card.id} onClick={() => onOpen(openedId === card.id ? null : card.id)}>
             <CardArt card={card} />
             <span className="absolute inset-x-[18px] top-0 flex h-[62px] items-center gap-3">
@@ -156,7 +147,7 @@ function CardPanel({ card, main, onClose, actions }: {
 }
 
 function CardArt({ card }: { card: Account }) {
-  const kind = look(card);
+  const kind = cardLook(card);
   const chip = (
     <svg className="absolute left-5 top-[44%] w-[42px]" viewBox="0 0 42 32" aria-hidden="true">
       <rect width="42" height="32" rx="6" fill="#E3C27A" />

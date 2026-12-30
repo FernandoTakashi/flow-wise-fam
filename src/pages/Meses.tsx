@@ -13,6 +13,7 @@ import { Spending } from '@/components/meses/Spending';
 import { PageLoading } from '@/components/PageHeader';
 import { H2, Row } from '@/components/Row';
 import { Sheet } from '@/components/Sheet';
+import { useFixoIcon } from '@/hooks/use-fixo-icon';
 import { useLast } from '@/hooks/use-last';
 import { MONTHS_PT } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
@@ -106,7 +107,7 @@ function Invoices({ month, year, future }: { month: number; year: number; future
     <section>
       <H2 aside={formatBRL(list.reduce((s, x) => s + x.cents, 0))}>Faturas de {mes}</H2>
       {list.map(({ card, view, cents }) => (
-        <Row key={card.id} bank={bankKey(card)} name={accountLabel(card)} sub={invoiceWhen(view)} late={view.phase === 'late'}
+        <Row key={card.id} bank={bankKey(card)} card name={accountLabel(card)} sub={invoiceWhen(view)} late={view.phase === 'late'}
           value={formatBRL(cents)} onClick={() => setOpen({ card, view })} />
       ))}
       {future && <p className="mt-3 text-[15px] text-muted-foreground">São as parcelas e os fixos já conhecidos.</p>}
@@ -119,6 +120,7 @@ function Invoices({ month, year, future }: { month: number; year: number; future
 
 function Fixos({ month, year, future }: { month: number; year: number; future: boolean }) {
   const { recurrenceOccurrences } = useFinance();
+  const iconOf = useFixoIcon();
   const [open, setOpen] = useState<FixoRef | null>(null);
   const all = useMemo(() => recurrenceOccurrences(month, year), [recurrenceOccurrences, month, year]);
   const bills = all.filter((o) => o.recurrence.kind === 'expense');
@@ -139,13 +141,13 @@ function Fixos({ month, year, future }: { month: number; year: number; future: b
       <p className="text-muted-foreground">{text}{!future && openNames.length > 0 && openNames.length <= 4 ? `. ${openNames.length > 1 ? 'Faltam' : 'Falta'} ${missing}` : ''}.</p>
       <div className="mt-3 flex flex-wrap gap-[7px]">
         {[...bills, ...incomes].map((o) => {
-          const paid = o.status === 'paid'; const income = o.recurrence.kind === 'income';
+          const paid = o.status === 'paid'; const income = o.recurrence.kind === 'income'; const Icon = iconOf(o.recurrence);
           return (
             <button key={o.recurrence.id} type="button" onClick={() => setOpen({ occ: o, month, year })}
               aria-label={`${o.recurrence.description}, ${formatBRL(o.amountCents)}, ${paid ? 'resolvido' : 'em aberto'}`} title={o.recurrence.description}
               className={cn('flex h-11 w-11 items-center justify-center rounded-[14px] border-2 font-semibold transition-[transform,background-color] active:scale-95',
                 paid ? (income ? 'border-good bg-good text-white' : 'border-ink bg-ink text-white') : cn('border-dashed', income ? 'border-good text-good' : 'border-[#B5A89F]'))}>
-              {o.recurrence.description.trim().charAt(0).toUpperCase()}
+              <Icon aria-hidden="true" className="h-5 w-5" />
             </button>
           );
         })}

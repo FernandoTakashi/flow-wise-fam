@@ -1,17 +1,20 @@
 // Um lançamento por dentro. Tudo aqui é opcional e já salva ao escolher.
 import { useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { accountLabel, whoOf, whoPatch } from '@/core';
+import { whoOf, whoPatch } from '@/core';
 import { useLast } from '@/hooks/use-last';
 import { useToast } from '@/hooks/use-toast';
-import { useWhoOptions } from '@/hooks/use-who-options';
+import { useAccountOption, useCategoryOptions, useWhoOptions } from '@/hooks/use-options';
+import { MONTHS_PT } from '@/lib/dates';
 import { dayTitle } from '@/lib/statement';
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import type { BudgetGroup, Transaction } from '@/types';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Field, RowSelect } from '@/components/Field';
+import { Field } from '@/components/Field';
+import { FixoIcon } from '@/components/FixoIcon';
 import { MoneyInput } from '@/components/MoneyInput';
+import { RowSelect } from '@/components/Picker';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,8 +38,8 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
 
 function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction; onClose: () => void }) {
   const {
-    transactions, accounts, activeCategories, recurrences, invoices, today, memberName, isPeriodLocked, invoiceView,
-    updateTransaction, deleteTransaction, unmarkRecurrenceOccurrence,
+    transactions, accounts, recurrences, invoices, today, memberName, isPeriodLocked, invoiceView,
+    updateTransaction, deleteTransaction, unmarkRecurrenceOccurrence, linkRecurrenceTx, openFixosFor,
   } = useFinance();
   const { toast } = useToast();
   const t = transactions.find((x) => x.id === id) ?? fallback;
@@ -51,8 +54,9 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
   const locked = isPeriodLocked(t.refMonth - 1, t.refYear);
   const fromBank = t.source === 'import';
   const move = t.kind === 'transfer';
-  const who = useWhoOptions(t.kind === 'expense');
-  const categories = activeCategories.filter((c) => c.kind === t.kind);
+  const who = useWhoOptions(t.kind === 'expense', t.accountId);
+  const categories = useCategoryOptions(t.kind === 'income' ? 'income' : 'expense');
+  const fixos = fromBank && !move && !fixo ? openFixosFor(t) : [];
 
   const run = async (fn: () => Promise<void>, title: string) => {
     setBusy(true);
@@ -72,10 +76,9 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
 
       {!move && (
         <>
-          <RowSelect label="Categoria" value={t.categoryId ?? ''} disabled={disabled}
-            options={[{ value: '', label: 'Sem categoria' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
+          <RowSelect grid label="Categoria" value={t.categoryId ?? ''} disabled={disabled} options={categories}
             onChange={(v) => void run(() => updateTransaction(t.id, { categoryId: v || null }), 'Categoria trocada')} />
-          <RowSelect label={t.kind === 'income' ? 'De quem' : 'Quem gastou'} value={whoOf(t)} disabled={disabled} options={who}
+          <RowSelect label={t.kind === 'income' ? 'De quem' : 'Quem gastou'} value={whoOf(accounts)(t)} disabled={disabled} options={who}
             onChange={(v) => void run(() => updateTransaction(t.id, whoPatch(v)), 'Guardado')} />
           {t.kind === 'expense' && t.categoryId && (
             <RowSelect label="No orçamento" value={t.budgetGroup ?? ''} disabled={disabled}
@@ -102,6 +105,15 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
         </div>
       )}
 
+      {fixos.length > 0 && (
+        <RowSelect label="Conta fixa" title="Que conta fixa é esta?" value="" disabled={disabled}
+          options={[{ value: '', label: 'Não é conta fixa' }, ...fixos.map(({ occ, month, year }) => ({
+            value: `${occ.recurrence.id}|${month}|${year}`, label: `${occ.recurrence.description} de ${MONTHS_PT[month].toLowerCase()}`,
+            hint: `previsto ${formatBRL(occ.estimatedCents)}`, icon: <FixoIcon rec={occ.recurrence} />,
+          }))]}
+          onChange={(v) => { const [rec, month, year] = v.split('|'); void run(() => linkRecurrenceTx(rec, Number(month), Number(year), t.id), 'Conta fixa resolvida'); }} />
+      )}
+
       {locked && <p className="mt-4 text-[15px] text-muted-foreground">Este mês está fechado. Reabra em Ajustes, Períodos.</p>}
       {!fromBank && !locked && (
         <div className="mt-5 grid gap-2.5">
@@ -126,7 +138,7 @@ function ManualForm({ t, busy, onSave }: { t: Transaction; busy: boolean; onSave
   const [accountId, setAccount] = useState(t.accountId);
   const [ref, setRef] = useState(`${t.refYear}-${String(t.refMonth).padStart(2, '0')}`);
   const onCard = accounts.find((a) => a.id === accountId)?.kind === 'card';
-  const options = [...spendingAccounts, ...(t.kind === 'expense' ? cards : [])].map((a) => ({ value: a.id, label: accountLabel(a) }));
+  const options = [...spendingAccounts, ...(t.kind === 'expense' ? cards : [])].map(useAccountOption());
 
   return (
     <form className="grid gap-4" onSubmit={(e) => {

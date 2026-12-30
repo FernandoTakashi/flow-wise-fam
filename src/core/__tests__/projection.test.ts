@@ -63,7 +63,7 @@ describe('projection', () => {
   it('parcela já lançada na fatura soma com a média', () => {
     const d = base({ invoices: [inv({})], transactions: [
       tx({ amountCents: 30000 }),
-      tx({ amountCents: 7000, date: '2026-07-10', refMonth: 7, cardInvoiceId: 'i', installmentNo: 2, installmentOf: 3 }),
+      tx({ amountCents: 7000, date: '2026-07-10', refMonth: 7, cardInvoiceId: 'i', installmentNo: 3, installmentOf: 3 }),
     ] });
     expect(projection(d, 2).map((r) => r.expenseCents)).toEqual([10000, 37000, 30000]);
   });

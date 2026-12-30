@@ -5,7 +5,7 @@
 // o plano Hobby da Vercel limita a 12 Serverless Functions por deployment.
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
-  loadWalletBundle, markOccurrence, unmarkOccurrence, payInvoice, unpayInvoice,
+  dismissFixo, linkOccurrence, loadWalletBundle, markOccurrence, unmarkOccurrence, payInvoice, unpayInvoice,
 } from '../_lib/finance.js';
 import { requireMember, requireUser } from './_util.js';
 
@@ -42,6 +42,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 // --- occurrence (espelha markRecurrenceOccurrence / setRecurrenceOccurrenceAmount / unmarkRecurrenceOccurrence) ---
 async function occurrence(req: VercelRequest, res: VercelResponse, walletId: string, userId: string, body: Body) {
   const { recurrenceId, action } = body;
+  if (action === 'notFixo') {
+    if (!body.transactionId) { res.status(400).json({ error: 'missing_fields' }); return; }
+    await dismissFixo(walletId, body.transactionId);
+    res.status(200).json({ ok: true });
+    return;
+  }
   if (!recurrenceId || typeof body.month !== 'number' || typeof body.year !== 'number') {
     res.status(400).json({ error: 'missing_fields' }); return;
   }
@@ -55,6 +61,14 @@ async function occurrence(req: VercelRequest, res: VercelResponse, walletId: str
   const bundle = await loadWalletBundle(walletId);
   const rec = bundle.recurrences.find((r) => r.id === recurrenceId);
   if (!rec) { res.status(404).json({ error: 'recurrence_not_found' }); return; }
+
+  // a pessoa apontou qual lançamento do banco é esta conta fixa
+  if (action === 'link') {
+    if (!body.transactionId) { res.status(400).json({ error: 'missing_fields' }); return; }
+    await linkOccurrence(walletId, rec, body.month, body.year, body.transactionId);
+    res.status(200).json({ ok: true });
+    return;
+  }
 
   // amountCents pode ser 0: "não vou pagar/receber esse mês" — resolve a ocorrência
   // (some do "a pagar") sem deixar um valor estimado fantasma pesando na projeção.

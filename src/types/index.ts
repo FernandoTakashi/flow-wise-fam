@@ -117,6 +117,8 @@ export interface Recurrence {
   installmentsTotal?: number | null;
   /** parcelas já pagas antes de cadastrar no app */
   installmentsDone: number;
+  /** ícone escolhido (chave de src/lib/icons); null = pelo nome */
+  icon?: string | null;
 }
 
 export interface CardInvoice {
@@ -180,6 +182,8 @@ export interface Transaction {
   createdBy?: UUID | null;
   /** origem do lançamento: app, bot (telegram/whatsapp), importação, débito automático */
   source: TxSource;
+  /** a pessoa já disse que não é a conta fixa sugerida */
+  fixoDismissed?: boolean;
   splits: TransactionSplit[];
 }
 

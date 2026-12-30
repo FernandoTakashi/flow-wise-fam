@@ -5,7 +5,7 @@ import { requireUser } from './_util.js';
 import { selectAll } from '../_lib/selectAll.js';
 
 // só o que a tela usa: a resposta da Vercel tem limite de tamanho
-const TX_COLUMNS = 'id, wallet_id, account_id, kind, amount_cents, date, ref_month, ref_year, status, description, category_id, member_id, card_invoice_id, recurrence_id, occ_month, occ_year, installment_group, installment_no, installment_of, transfer_peer_id, transfer_credit, invest_move, budget_group, note, shared, created_by, source, transaction_splits(*)';
+const TX_COLUMNS = 'id, wallet_id, account_id, kind, amount_cents, date, ref_month, ref_year, status, description, category_id, member_id, card_invoice_id, recurrence_id, occ_month, occ_year, recurrence_unlinked_at, installment_group, installment_no, installment_of, transfer_peer_id, transfer_credit, invest_move, budget_group, note, shared, created_by, source, transaction_splits(*)';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') { res.status(405).json({ error: 'method_not_allowed' }); return; }

@@ -7,7 +7,10 @@ import { BalancePath } from '@/components/agora/BalancePath';
 import { AccountTiles } from '@/components/bank/AccountTiles';
 import { CardWallet } from '@/components/bank/CardWallet';
 import { BigMoney } from '@/components/BigMoney';
+import { FixoIcon } from '@/components/FixoIcon';
+import { FixoQuestions } from '@/components/FixoQuestions';
 import { FixoSheet, type FixoRef } from '@/components/FixoSheet';
+import { fixoWhen } from '@/components/fixoText';
 import { EmptyState, PageLoading } from '@/components/PageHeader';
 import { H2, Row } from '@/components/Row';
 import { Button } from '@/components/ui/button';
@@ -20,7 +23,7 @@ import { cn } from '@/lib/utils';
 const PREVIEW = 5;
 
 export default function Agora() {
-  const { loading, today, accounts, cards, cashAhead, recurrenceOccurrences, invoiceView } = useFinance();
+  const { loading, today, accounts, cards, recurrences, cashAhead, recurrenceOccurrences, invoiceView } = useFinance();
   const navigate = useNavigate();
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [fixo, setFixo] = useState<FixoRef | null>(null);
@@ -52,10 +55,10 @@ export default function Agora() {
     } else navigate(`/extrato?lancamento=${e.id}`);
   };
   const when = (e: CashEvent) => {
-    const verb = e.late ? (e.cents > 0 ? 'era pra entrar' : 'venceu') : e.cents > 0 ? 'entra' : e.source === 'scheduled' ? 'agendado para' : 'vence';
+    const verb = e.late ? (e.cents > 0 ? 'era pra entrar' : 'venceu') : e.cents > 0 ? 'entra' : e.source === 'scheduled' ? 'agendado,' : 'vence';
     // aqui a fatura já soma os fixos que ainda caem nela; no cartão aparece só o que entrou
     const invoice = e.source === 'invoice' ? invoiceView(e.id, e.month, e.year) : null;
-    return `${verb} ${formatDayMonthShort(e.dateISO)}${invoice && invoice.projectedCents > invoice.postedCents ? ', já com os fixos' : ''}`;
+    return `${verb} ${fixoWhen(e.dateISO, today)}, ${formatDayMonthShort(e.dateISO)}${invoice && invoice.projectedCents > invoice.postedCents ? ', com os fixos' : ''}`;
   };
 
   // dia escolhido na curva: o topo da tela passa a contar a história daquele dia
@@ -82,13 +85,15 @@ export default function Agora() {
         </p>
         <BalancePath points={points} picked={picked} onPick={setPicked} />
 
+        <FixoQuestions className="mt-8" />
         {all.length > 0 && (
           <section>
             <H2>Próximos dias</H2>
             {rows.map((e) => {
               const card = e.source === 'invoice' ? cards.find((c) => c.id === e.id) : undefined;
+              const rec = e.source === 'fixo' ? recurrences.find((r) => r.id === e.id) : undefined;
               return (
-                <Row key={e.key} bank={card ? bankKey(card) : undefined} name={nameOf(e)}
+                <Row key={e.key} bank={card ? bankKey(card) : undefined} card={!!card} badge={rec && <FixoIcon rec={rec} />} name={nameOf(e)}
                   sub={when(e)} late={e.late} tone={e.cents > 0 ? 'in' : undefined}
                   value={`${e.cents > 0 ? '+ ' : ''}${formatBRL(Math.abs(e.cents))}`} onClick={() => open(e)} />
               );

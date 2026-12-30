@@ -32,6 +32,7 @@ export function InvoiceDetail({ card, view }: { card: Account; view: InvoiceView
       <p className="text-[15px] text-muted-foreground">
         {explain(view)}
         {pendingFixed > 0 && ` Ainda devem entrar ${formatBRL(pendingFixed)} em fixos.`}
+        {view.undetailedCents > 0 && ` ${formatBRL(view.undetailedCents)} são compras que já usaram o limite e o banco ainda não listou.`}
         {view.phase !== 'paid' && view.paidCents > 0 && ` Já foram pagos ${formatBRL(view.paidCents)} de ${formatBRL(view.totalCents)}.`}
         {waiting && ' O pagamento aparece aqui sozinho quando o banco registrar.'}
         {undetailed && ` O total é o cobrado pelo banco; as compras que ele detalhou somam ${formatBRL(view.postedCents)}.`}
@@ -44,7 +45,7 @@ export function InvoiceDetail({ card, view }: { card: Account; view: InvoiceView
               <span className="block truncate font-semibold">{merchantName(r.description)}</span>
               <span className="block text-[14px] text-muted-foreground">
                 {formatDayMonthShort(r.dateISO)}
-                {r.projected ? ', fixo previsto' : r.installmentOf && r.installmentOf > 1 ? `, ${r.installmentNo} de ${r.installmentOf}` : r.type === 'fixo' ? ', fixo' : ''}
+                {r.installmentOf && r.installmentOf > 1 ? `, ${r.installmentNo} de ${r.installmentOf}${r.projected ? ', prevista' : ''}` : r.projected ? ', fixo previsto' : r.type === 'fixo' ? ', fixo' : ''}
               </span>
             </span>
             <span className="shrink-0 font-semibold">{formatBRL(r.amountCents)}</span>

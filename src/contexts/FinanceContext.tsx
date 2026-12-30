@@ -61,7 +61,7 @@ const mapRecurrence = (r: any): Recurrence => ({
   day: r.day, frequency: r.frequency, startDate: r.start_date, endDate: r.end_date, active: !!r.active,
   autopay: !!r.autopay, variableAmount: !!r.variable_amount, shared: !!r.shared,
   installmentsTotal: r.installments_total == null ? null : Number(r.installments_total),
-  installmentsDone: Number(r.installments_done ?? 0),
+  installmentsDone: Number(r.installments_done ?? 0), icon: r.icon ?? null,
 });
 const mapInvoice = (r: any): CardInvoice => ({
   id: r.id, walletId: r.wallet_id, accountId: r.account_id, refMonth: r.ref_month, refYear: r.ref_year,
@@ -77,6 +77,7 @@ const mapTransaction = (r: any): Transaction => ({
   occMonth: r.occ_month ?? null, occYear: r.occ_year ?? null,
   installmentGroup: r.installment_group, installmentNo: r.installment_no, installmentOf: r.installment_of,
   transferPeerId: r.transfer_peer_id, transferCredit: !!r.transfer_credit, investMove: !!r.invest_move, budgetGroup: r.budget_group ?? null,
+  fixoDismissed: !!r.recurrence_unlinked_at,
   note: r.note, shared: !!r.shared, createdBy: r.created_by, source: r.source ?? 'app',
   splits: (r.transaction_splits ?? []).map((s: any) => ({
     id: s.id, transactionId: s.transaction_id, memberId: s.member_id, shareCents: Number(s.share_cents),
@@ -187,7 +188,7 @@ export interface NewRecurrence {
   description: string; kind: CategoryKind; amountCents: number;
   categoryId?: UUID | null; accountId?: UUID | null; day: number;
   startDate: string; endDate?: string | null; autopay?: boolean; variableAmount?: boolean; shared?: boolean;
-  installmentsTotal?: number | null; installmentsDone?: number;
+  installmentsTotal?: number | null; installmentsDone?: number; icon?: string | null;
 }
 // Tipos de leitura vivem em `src/core`; re-exportados para quem importa
 // de '@/contexts/FinanceContext'.
@@ -282,6 +283,14 @@ interface FinanceApi {
   /** Registra o valor real do mês sem marcar como pago (transação `pending`). Não mexe no saldo, mas entra na projeção. */
   setRecurrenceOccurrenceAmount(recurrenceId: UUID, month: number, year: number, amountCents: number): Promise<void>;
   unmarkRecurrenceOccurrence(recurrenceId: UUID, month: number, year: number): Promise<void>;
+  /** diz que um lançamento do banco é a conta fixa daquele mês */
+  linkRecurrenceTx(recurrenceId: UUID, month: number, year: number, transactionId: UUID): Promise<void>;
+  /** para de perguntar se este lançamento é uma conta fixa */
+  dismissFixoQuestion(transactionId: UUID): Promise<void>;
+  amountSuggestion(r: Recurrence): core.AmountSuggestion | null;
+  fixoCandidates(occ: OccurrenceView): Transaction[];
+  fixoQuestions(): core.FixoQuestion[];
+  openFixosFor(t: Transaction): { occ: OccurrenceView; month: number; year: number }[];
 
 
 
@@ -696,6 +705,21 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     await reload();
   };
 
+  const linkRecurrenceTx: FinanceApi['linkRecurrenceTx'] = async (recurrenceId, month, year, transactionId) => {
+    const wid = requireWallet();
+    await apiFetch('/actions', {
+      method: 'POST',
+      body: JSON.stringify({ resource: 'occurrence', walletId: wid, recurrenceId, month, year, transactionId, action: 'link' }),
+    });
+    await reload();
+  };
+
+  const dismissFixoQuestion: FinanceApi['dismissFixoQuestion'] = async (transactionId) => {
+    const wid = requireWallet();
+    await apiFetch('/actions', { method: 'POST', body: JSON.stringify({ resource: 'occurrence', walletId: wid, transactionId, action: 'notFixo' }) });
+    await reload();
+  };
+
   const lockPeriod: FinanceApi['lockPeriod'] = async (month, year) => {
     const wid = requireWallet();
     await apiFetch('/actions', { method: 'POST', body: JSON.stringify({ resource: 'period', walletId: wid, month, year, action: 'lock' }) });
@@ -736,6 +760,10 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const recurrenceOccurrences = useCallback(
     (month: number, year: number): OccurrenceView[] => core.recurrenceOccurrences(data, month, year), [data],
   );
+  const amountSuggestion = useCallback((r: Recurrence) => core.amountSuggestion(data, r), [data]);
+  const fixoCandidates = useCallback((occ: OccurrenceView) => core.fixoCandidates(data, occ), [data]);
+  const fixoQuestions = useCallback(() => core.fixoQuestions(data), [data]);
+  const openFixosFor = useCallback((t: Transaction) => core.openFixosFor(data, t), [data]);
   const spendByMember = useCallback(
     (month: number, year: number): MemberSpend[] => core.spendByMember(data, month, year), [data],
   );
@@ -765,7 +793,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     cards: cardsMemo, spendingAccounts: spendingAccountsMemo, activeCategories: activeCategoriesMemo,
     categoryName, memberName, accountName,
     accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents, cardNow, cashAhead,
-    invoiceView, recurrenceOccurrences,
+    invoiceView, recurrenceOccurrences, amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor,
     timeline, everydaySpend,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
     totalInvestedCents, budgetSummary,
@@ -775,7 +803,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     updateTransaction, deleteTransaction,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,
     addRecurrence, updateRecurrence, deleteRecurrence,
-    markRecurrenceOccurrence, setRecurrenceOccurrenceAmount, unmarkRecurrenceOccurrence,
+    markRecurrenceOccurrence, setRecurrenceOccurrenceAmount, unmarkRecurrenceOccurrence, linkRecurrenceTx, dismissFixoQuestion,
     lockPeriod, unlockPeriod,
   };
 

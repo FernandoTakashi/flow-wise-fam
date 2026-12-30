@@ -22,6 +22,66 @@ const base = (o: Partial<FinanceData>): FinanceData => ({
   recurrences: [], invoices: [dez, jan], investments: [], members: [], periodLocks: [], today: '2026-12-29', ...o,
 });
 
+describe('parcela que o banco ainda não listou', () => {
+  const parcel = (no: number, refMonth: number, o: Partial<Transaction> = {}): Transaction => ({
+    ...buy('dez', 5000, refMonth, 2026), id: `p${no}`, description: `LOJA EXEMPLO${no}/21`, installmentNo: no, installmentOf: 21, date: '2026-10-30', ...o,
+  });
+  const view = (transactions: Transaction[], month: number, year: number, o: Partial<FinanceData> = {}) =>
+    computeInvoiceView(base({ transactions, ...o }), 'k', month, year);
+
+  it('entra como prevista na fatura aberta e nas próximas, até a última', () => {
+    const v = view([parcel(13, 10), parcel(14, 11)], 11, 2026);
+    expect(v).toMatchObject({ totalCents: 5000, dueCents: 5000, projectedCents: 5000 });
+    expect(v.rows).toMatchObject([{ description: 'LOJA EXEMPLO', installmentNo: 15, installmentOf: 21, projected: true, dateISO: '2026-11-30' }]);
+    expect(view([parcel(14, 11)], 5, 2027).rows).toMatchObject([{ installmentNo: 21 }]);
+    expect(view([parcel(14, 11)], 6, 2027).rows).toHaveLength(0);
+  });
+
+  it('continua depois de fechar e some quando o banco publica o total', () => {
+    expect(view([parcel(14, 11)], 11, 2026, { today: '2027-01-05' })).toMatchObject({ phase: 'closed', projectedCents: 5000 });
+    const published = { ...jan, status: 'closed' as const, bankTotalCents: 5000 };
+    expect(view([parcel(14, 11)], 11, 2026, { today: '2027-01-05', invoices: [dez, published] }).rows).toHaveLength(0);
+  });
+
+  it('não repete a que já está listada, nem antecipada, nem compra parada', () => {
+    expect(view([parcel(14, 11), parcel(15, 12, { cardInvoiceId: 'jan' })], 11, 2026).rows).toMatchObject([{ projected: false }]);
+    expect(view([parcel(14, 11), parcel(15, 11)], 11, 2026).rows.filter((r) => r.installmentNo === 15)).toHaveLength(0);
+    expect(view([parcel(11, 8)], 11, 2026).rows).toHaveLength(0);
+  });
+});
+
+describe('fatura aberta pelo limite usado', () => {
+  const card = (balanceCents: number) => [acc({ bank: { balanceCents, ownerId: 'u' } as Account['bank'] })];
+  const fev = inv('fev', 1, 2027, { closingDate: '2027-02-03', dueDate: '2027-02-10' });
+  const next = buy('fev', 2000, 1, 2027);
+  const d = (balanceCents: number, o: Partial<FinanceData> = {}) =>
+    base({ accounts: card(balanceCents), invoices: [dez, jan, fev], transactions: [...base({}).transactions, next], ...o });
+
+  it('soma o que já usou o limite e o banco ainda não listou', () => {
+    expect(computeInvoiceView(d(12500), 'k', 11, 2026)).toMatchObject({ totalCents: 10500, dueCents: 10500, undetailedCents: 1500, projectedCents: 10500 });
+    expect(computeInvoiceView(d(12500), 'k', 0, 2027)).toMatchObject({ totalCents: 2000, undetailedCents: 0 });
+  });
+
+  it('banco atrasado ou igual não mexe no que foi listado', () => {
+    for (const used of [11000, 11050, 4000]) expect(computeInvoiceView(d(used), 'k', 11, 2026)).toMatchObject({ totalCents: 9000, undetailedCents: 0 });
+  });
+
+  it('pagamento adiantado que não era desta fatura deixa de abater', () => {
+    const paid = { ...jan, bankPaidCents: 9000 };
+    expect(computeInvoiceView(d(12500, { invoices: [dez, paid, fev] }), 'k', 11, 2026)).toMatchObject({ dueCents: 10500, paidCents: 0 });
+  });
+
+  it('com a anterior fechada e sem total do banco, não chuta de quem é a sobra', () => {
+    const closed = { ...dez, status: 'closed' as const, bankTotalCents: null, bankPaidCents: 0 };
+    expect(computeInvoiceView(d(40000, { invoices: [closed, jan, fev] }), 'k', 11, 2026).undetailedCents).toBe(0);
+  });
+
+  it('fixo do cartão que já venceu não conta duas vezes', () => {
+    const gym = { id: 'r', walletId: 'w', description: 'Academia', kind: 'expense', amountCents: 1000, accountId: 'k', day: 20, startDate: '2026-12-01', active: true } as FinanceData['recurrences'][number];
+    expect(computeInvoiceView(d(12500, { recurrences: [gym] }), 'k', 11, 2026)).toMatchObject({ dueCents: 10500, projectedCents: 10500 });
+  });
+});
+
 describe('fatura de hoje', () => {
   it('mostra a do mês atual, não a do mês anterior que já foi paga', () => {
     expect(cardNow(base({}), 'k')).toMatchObject({ phase: 'open', totalCents: 9000, dueISO: '2027-01-10' });

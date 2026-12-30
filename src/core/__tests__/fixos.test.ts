@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import type { FinanceData } from '@/core';
+import { amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor, recurrenceOccurrences } from '@/core';
+import type { Recurrence, Transaction } from '@/types';
+
+const rent = {
+  id: 'r', walletId: 'w', description: 'Aluguel', kind: 'expense', amountCents: 80000, accountId: null, day: 10,
+  startDate: '2026-01-01', endDate: null, active: true, installmentsTotal: null, installmentsDone: 0,
+} as unknown as Recurrence;
+const tx = (id: string, date: string, amountCents: number, o: Partial<Transaction> = {}): Transaction => ({
+  id, walletId: 'w', accountId: 'c', kind: 'expense', amountCents, date, refMonth: Number(date.slice(5, 7)), refYear: 2026,
+  status: 'cleared', description: 'Transferência enviada|FULANA DE TESTE', source: 'import', shared: false, splits: [], ...o,
+});
+const paid = (month: number, amountCents: number) =>
+  tx(`p${month}`, `2026-${String(month).padStart(2, '0')}-10`, amountCents, { recurrenceId: 'r', occMonth: month, occYear: 2026 });
+const base = (transactions: Transaction[], o: Partial<FinanceData> = {}): FinanceData => ({
+  transactions, accounts: [], categories: [], categoryBudgets: [], recurrences: [rent], invoices: [], investments: [],
+  members: [], periodLocks: [], today: '2026-12-12', ...o,
+});
+
+describe('valor sugerido', () => {
+  it('usa o do meio dos últimos três meses; um mês fora da curva não muda', () => {
+    expect(amountSuggestion(base([paid(9, 95000), paid(10, 96000), paid(11, 20000)]), rent)).toEqual({ cents: 95000, months: 3 });
+    expect(amountSuggestion(base([paid(8, 99900), paid(9, 80000), paid(10, 80100), paid(11, 5000)]), rent)).toBeNull();
+  });
+
+  it('não sugere sem histórico, com "não teve", nem em parcela de empréstimo', () => {
+    expect(amountSuggestion(base([]), rent)).toBeNull();
+    expect(amountSuggestion(base([paid(11, 0)]), rent)).toBeNull();
+    expect(amountSuggestion(base([paid(11, 95000)]), { ...rent, installmentsTotal: 10 })).toBeNull();
+  });
+});
+
+describe('qual lançamento é a conta fixa', () => {
+  it('pergunta só pra quem já recebeu ou no valor exato, e para depois do não', () => {
+    const same = tx('a', '2026-12-10', 65000);
+    const other = tx('b', '2026-12-10', 65000, { description: 'Transferência enviada|BELTRANO' });
+    expect(fixoQuestions(base([paid(11, 80000), same]))).toMatchObject([{ tx: { id: 'a' }, month: 11, year: 2026 }]);
+    expect(fixoQuestions(base([paid(11, 80000), other]))).toHaveLength(0);
+    expect(fixoQuestions(base([paid(11, 80000), { ...other, amountCents: 80000 }]))).toHaveLength(1);
+    expect(fixoQuestions(base([paid(11, 80000), { ...same, fixoDismissed: true }]))).toHaveLength(0);
+    expect(fixoQuestions(base([paid(11, 80000), paid(12, 80000), same]))).toHaveLength(0);
+  });
+
+  it('na conta fixa, a lista traz primeiro quem já recebeu e deixa de fora valor muito diferente', () => {
+    const d = base([paid(11, 80000), tx('x', '2026-12-09', 80500, { description: 'LOJA' }), tx('y', '2026-12-11', 30000), tx('z', '2026-12-11', 9000, { description: 'PADARIA' })]);
+    const occ = recurrenceOccurrences(d, 11, 2026)[0];
+    expect(fixoCandidates(d, occ).map((t) => t.id)).toEqual(['y', 'x']);
+  });
+
+  it('no lançamento, oferece as contas fixas em aberto por perto, inclusive a marcada como "não teve"', () => {
+    const t = tx('a', '2026-12-11', 65000);
+    expect(openFixosFor(base([paid(11, 80000), t]), t).map((x) => x.month)).toEqual([11, 0]);
+    const zero = { ...paid(12, 0), source: 'app' as const };
+    expect(openFixosFor(base([zero, t]), t)[0].month).toBe(11);
+    expect(openFixosFor(base([t]), { ...t, kind: 'income' })).toHaveLength(0);
+  });
+});

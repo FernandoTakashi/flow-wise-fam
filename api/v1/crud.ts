@@ -78,6 +78,7 @@ async function recurrence(req: VercelRequest, res: VercelResponse, db: any, wall
         startDate: body.startDate, endDate: body.endDate ?? null,
         autopay: body.autopay ?? false, variableAmount: body.variableAmount ?? false, shared: body.shared ?? false,
         installmentsTotal: body.installmentsTotal ?? null, installmentsDone: body.installmentsDone ?? 0,
+        icon: body.icon ?? null,
       });
     } catch (e) {
       res.status(400).json({ error: 'insert_failed', detail: (e as Error).message }); return;
@@ -102,6 +103,7 @@ async function recurrence(req: VercelRequest, res: VercelResponse, db: any, wall
     if (body.installmentsTotal !== undefined) row.installments_total = body.installmentsTotal;
     if (body.installmentsDone !== undefined) row.installments_done = body.installmentsDone;
     if (body.active !== undefined) row.active = body.active;
+    if (body.icon !== undefined) row.icon = body.icon;
     const { error } = await db.from('recurrences').update(row).eq('id', body.id);
     if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }
     res.status(200).json({ ok: true });

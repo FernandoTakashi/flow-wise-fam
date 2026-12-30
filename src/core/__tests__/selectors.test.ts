@@ -203,7 +203,18 @@ describe('spend por membro', () => {
   });
 
   it('whoOf e whoPatch são o inverso um do outro', () => {
-    for (const who of ['u1', 'joint', 'none']) expect(whoOf(whoPatch(who))).toBe(who);
+    const who = whoOf([]);
+    for (const w of ['u1', 'joint', 'none']) expect(who({ accountId: 'c', ...whoPatch(w) })).toBe(w);
+  });
+
+  it('sem escolha, o gasto é do dono do cartão; a escolha vale mais', () => {
+    const card = acc({ id: 'card', kind: 'card', bank: { ownerId: 'u2' } as Account['bank'] });
+    const d2 = { ...d, accounts: [card], transactions: [
+      tx({ accountId: 'card', memberId: null, amountCents: 7000 }), tx({ accountId: 'card', memberId: 'u1', amountCents: 300 }),
+      tx({ accountId: 'card', memberId: null, shared: true, amountCents: 50 }),
+    ] };
+    expect(spendByMember(d2, 5, 2026)).toEqual([{ memberId: 'u2', totalCents: 7000 }, { memberId: 'u1', totalCents: 300 }]);
+    expect(unassignedSpendCents(d2, 5, 2026)).toBe(0);
   });
 
   it('jointSpendCents soma só os shared do mês', () => {

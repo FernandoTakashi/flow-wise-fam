@@ -25,6 +25,10 @@ function mentions(description: string, name: string | null): boolean {
   return wanted.length > 0 && wanted.every((w) => words.has(w));
 }
 
+// "Transferência enviada pelo Pix", sem dizer pra quem
+const GENERIC = new Set('PIX TRANSFERENCIA TRANSF ENVIADO ENVIADA RECEBIDO RECEBIDA PELO PELA DE DO DA ENTRE CONTAS TED DOC'.split(' '));
+const nameless = (description: string): boolean => normalizeDesc(description).split(' ').every((w) => !w || GENERIC.has(w));
+
 const CREDIT_PIX = /valor adicionado.*cart[aã]o de cr[eé]dito/i;
 const RETURNED = /^estorno\b/i;
 const RETURN_DAYS = 5;
@@ -50,7 +54,8 @@ export function pairPassThrough(moves: MoneyMove[]): Set<string> {
 /**
  * Ids dos lançamentos que são os dois lados de uma transferência interna: mesmo
  * valor, contas diferentes, datas próximas e um dos lados citando o dono
- * da outra conta. Só valor e data não bastam: pode ser coincidência.
+ * da outra conta (ou os dois sem dizer nome nenhum). Só valor e data não bastam: pode ser
+ * coincidência.
  */
 export function pairOwnTransfers(moves: MoneyMove[]): Set<string> {
   const outs = moves.filter((m) => !m.incoming);
@@ -60,7 +65,8 @@ export function pairOwnTransfers(moves: MoneyMove[]): Set<string> {
       && daysAfter(i.date, o.date) >= -MAX_DAYS && daysAfter(i.date, o.date) <= LATE_ENTRY_DAYS)
     .map((i) => ({
       o, i, dist: days(i.date, o.date),
-      score: Number(mentions(o.description, i.ownerName)) + Number(mentions(i.description, o.ownerName)),
+      score: Number(mentions(o.description, i.ownerName)) + Number(mentions(i.description, o.ownerName))
+        + (nameless(o.description) && nameless(i.description) && days(i.date, o.date) <= MAX_DAYS ? 0.5 : 0),
     })))
     .filter((p) => p.score > 0)
     .sort((a, b) => b.score - a.score || a.dist - b.dist);

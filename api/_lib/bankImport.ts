@@ -7,7 +7,7 @@
 // Campos de classificação (categoria escolhida, responsável, conjunto, grupo 50/30/20,
 // fixo, nota) são do usuário e nunca são sobrescritos.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { listTransactions, type PluggyCreds, type PluggyTransaction } from './pluggy.js';
+import { listBills, listTransactions, type PluggyCreds, type PluggyTransaction } from './pluggy.js';
 import { credsForConnection } from './pluggyCreds.js';
 import { syncBills } from './bankBills.js';
 import { invoiceDates, invoiceRefFromDueMonth, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
@@ -87,6 +87,8 @@ export interface MappedTx {
 /** Pura — testável sem rede nem banco. */
 export function mapPluggyTx(
   p: PluggyTransaction, account: Pick<CardAccount, 'kind' | 'closing_day' | 'due_day'>, todayISO = spDateISO(new Date()),
+  /** vencimento (yyyy-mm-dd) de cada fatura publicada, pelo id */
+  billDue: Map<string, string> = new Map(),
 ): MappedTx {
   const isCard = account.kind === 'card';
   const date = spDateISO(new Date(p.date));
@@ -110,7 +112,7 @@ export function mapPluggyTx(
 
   let invoiceRef: MappedTx['invoiceRef'] = null;
   if (isCard && kind !== 'transfer') {
-    const m = /^(\d{4})-(\d{2})/.exec(cc?.billForecastDate ?? '');
+    const m = /^(\d{4})-(\d{2})/.exec(cc?.billForecastDate ?? billDue.get(cc?.billId ?? '') ?? '');
     const closing = account.closing_day ?? 1;
     const due = account.due_day ?? closing;
     invoiceRef = m
@@ -179,8 +181,13 @@ async function ensureInvoiceRef(
 async function fetchRemote(t: ImportTarget): Promise<MappedTx[]> {
   const margin = addDaysISO(t.syncFrom, -PAIR_MARGIN_DAYS);
   const from = margin > t.importFrom ? margin : t.importFrom;
-  return (await listTransactions(t.creds, t.externalAccountId, from))
-    .map((p) => mapPluggyTx(p, t.account))
+  const listed = await listTransactions(t.creds, t.externalAccountId, from);
+  // parcela de compra antiga: o Itaú só diz em qual fatura entrou pelo id dela
+  const needsBills = t.account.kind === 'card' && listed.some((p) => p.creditCardMetadata?.billId && !p.creditCardMetadata.billForecastDate);
+  const bills = needsBills ? await listBills(t.creds, t.externalAccountId) : [];
+  const billDue = new Map(bills.filter((b) => b.dueDate).map((b) => [b.id, b.dueDate.slice(0, 10)]));
+  return listed
+    .map((p) => mapPluggyTx(p, t.account, undefined, billDue))
     // a Pluggy filtra por data em UTC; a regra do corte é pela data de SP
     .filter((m) => m.date >= from && m.amount_cents > 0);
 }

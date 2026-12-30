@@ -1,12 +1,15 @@
-import type { Transaction, UUID } from '@/types';
+import type { Account, Transaction, UUID } from '@/types';
 import { spendTx } from './spending';
 import type { FinanceData, MemberSpend } from './types';
 
-/** "Quem gastou" de um lançamento: id do membro, os dois juntos ou ninguém definido. */
+/** "Quem gastou": quem a pessoa escolheu; sem escolha, o dono da conta ou do cartão. */
 export const WHO_JOINT = 'joint';
 export const WHO_NONE = 'none';
-export const whoOf = (t: Pick<Transaction, 'shared' | 'memberId'>): string =>
-  (t.shared ? WHO_JOINT : t.memberId ?? WHO_NONE);
+export type WhoOf = (t: Pick<Transaction, 'shared' | 'memberId' | 'accountId'>) => string;
+export function whoOf(accounts: Pick<Account, 'id' | 'bank'>[]): WhoOf {
+  const owner = new Map(accounts.map((a) => [a.id, a.bank?.ownerId ?? null]));
+  return (t) => (t.shared ? WHO_JOINT : t.memberId ?? owner.get(t.accountId) ?? WHO_NONE);
+}
 export const whoPatch = (who: string): { memberId: UUID | null; shared: boolean } => ({
   memberId: who === WHO_JOINT || who === WHO_NONE ? null : who, shared: who === WHO_JOINT,
 });
@@ -17,10 +20,11 @@ export const whoPatch = (who: string): { memberId: UUID | null; shared: boolean 
  */
 export function spendByMember(d: FinanceData, month: number, year: number): MemberSpend[] {
   const totals: Record<string, number> = {};
+  const who = whoOf(d.accounts);
   for (const t of spendTx(d.transactions, d.accounts)) {
     if (t.shared) continue;
     if (t.refMonth !== month + 1 || t.refYear !== year) continue;
-    if (t.memberId) totals[t.memberId] = (totals[t.memberId] ?? 0) + t.amountCents;
+    totals[who(t)] = (totals[who(t)] ?? 0) + t.amountCents;
   }
   return d.members
     .map((m) => ({ memberId: m.userId, totalCents: totals[m.userId] ?? 0 }))
@@ -35,9 +39,10 @@ export function jointSpendCents(d: FinanceData, month: number, year: number): nu
     .reduce((s, t) => s + t.amountCents, 0);
 }
 
-/** Gasto do mês sem ninguém definido (o normal: o banco não diz quem gastou). */
+/** Gasto do mês sem ninguém definido: conta que não veio de um banco conectado. */
 export function unassignedSpendCents(d: FinanceData, month: number, year: number): number {
+  const who = whoOf(d.accounts);
   return spendTx(d.transactions, d.accounts)
-    .filter((t) => whoOf(t) === WHO_NONE && t.refMonth === month + 1 && t.refYear === year)
+    .filter((t) => who(t) === WHO_NONE && t.refMonth === month + 1 && t.refYear === year)
     .reduce((s, t) => s + t.amountCents, 0);
 }

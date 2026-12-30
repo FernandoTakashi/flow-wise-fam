@@ -52,6 +52,19 @@ export const addDaysISO = (iso: string, days: number): string => {
   return toISO(new Date(y, m, d + days));
 };
 
+/** Dias de `from` até `to` (negativo = já passou). */
+export const daysBetween = (from: string, to: string): number =>
+  Math.round((parseISO(to).getTime() - parseISO(from).getTime()) / 86_400_000);
+
+/** "hoje", "amanhã", "ontem", "em 5 dias", "há 3 dias" */
+export function relativeDay(iso: string, today: string): string {
+  const n = daysBetween(today, iso);
+  if (n === 0) return 'hoje';
+  if (n === 1) return 'amanhã';
+  if (n === -1) return 'ontem';
+  return n > 0 ? `em ${n} dias` : `há ${-n} dias`;
+}
+
 /** Soma meses preservando o dia (com clamp para meses curtos). */
 export const addMonthsISO = (iso: string, months: number): string => {
   const { y, m, d } = isoParts(iso);

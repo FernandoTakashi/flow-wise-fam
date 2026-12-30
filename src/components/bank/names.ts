@@ -23,3 +23,13 @@ export const invoiceMonthLabel = (v: InvoiceView): string => `${MONTHS_PT[v.refM
 /** O valor que interessa em cada situação. */
 export const invoiceAmount = (v: InvoiceView): number =>
   (v.phase === 'paid' ? v.totalCents : v.phase === 'upcoming' ? v.projectedCents : v.dueCents);
+
+/** Qual arte de cartão usar (cores em bank.css). */
+export function cardLook(a: Account): string {
+  const bank = bankKey(a);
+  const level = (a.bank?.level ?? '').toUpperCase();
+  if (bank === 'itau') return level === 'BLACK' ? 'itau-black' : 'itau';
+  if (bank === 'nubank') return level === 'PLATINUM' ? 'nubank-platinum' : level === 'BLACK' ? 'nubank-black' : 'nubank';
+  if (bank === 'bradesco') return level === 'BLACK' ? 'bradesco-black' : 'bradesco';
+  return 'outro';
+}
