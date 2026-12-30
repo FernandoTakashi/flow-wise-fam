@@ -118,6 +118,11 @@ describe('advice', () => {
     expect(advice(d).find((x) => x.kind === 'raise')?.title).toContain('60,00');
   });
 
+  it('resgate de investimento não aumenta o que falta guardar', () => {
+    const d = base({ transactions: [tx({ kind: 'transfer', investMove: true, transferCredit: true, amountCents: 50000 })] });
+    expect(advice(d).find((a) => a.kind === 'save')?.title).toContain('2.000,00');
+  });
+
   it('meta cumprida vira boa notícia; dia a dia estourado não pede pra guardar', () => {
     expect(kinds(base({ transactions: [tx({ kind: 'transfer', investMove: true, amountCents: 200000 })] }))).toEqual(['saved']);
     expect(kinds(base({ transactions: [tx({ amountCents: 400000, categoryId: 'com', categoryChosen: true })] }))).not.toContain('save');

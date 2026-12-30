@@ -147,7 +147,8 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
   }
 
   // --- guardar ---
-  const missing = b.saveTargetCents - b.investedThisMonthCents;
+  // resgate não aumenta a meta
+  const missing = b.saveTargetCents - Math.max(0, b.investedThisMonthCents);
   if (b.incomeCents > 0 && b.saveTargetCents > 0) {
     if (missing <= 0) {
       out.push({ key: 'saved', kind: 'saved', title: `A meta de guardar de ${mes} está cumprida`, text: `Foram ${formatBRL(b.investedThisMonthCents)} para os investimentos.` });

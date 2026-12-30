@@ -410,7 +410,15 @@ function computeBudget(d, month, year) {
 // src/lib/merchant.ts
 var CITY = /(SAO PAULO|SAO CAETANO( D[OA]?)?|SANTO ANDRE|SAO BERNARDO( D[OA]?)?|SAO JOSE( D[OE]S?)?|OSASCO|GUARULHOS|CAMPINAS|BARUERI|DIADEMA|MAUA|RIO DE JANEIR[O]?|BELO HORIZONT[E]?|CURITIBA|BRASILIA)\s*(BRA?)?$/i;
 var SMALL = /* @__PURE__ */ new Set(["de", "da", "do", "das", "dos", "e", "em", "para", "com"]);
-var KEEP = /^(sa|ltda|me|cdb|rdb|pix|ted|iof|ir|tv|sp|rj|cptm)$/i;
+var KEEP = /^(sa|s\.a\.?|ltda|me|cdb|rdb|pix|ted|iof|ir|tv|sp|rj|cptm)$/i;
+var GATEWAY = /^(mercado ?pago|pag ?seguro|paypal|sumup|stone|ton|cielo|getnet|rede|zoop|infinite ?pay|[a-z]{2,3})$/i;
+function starred(s) {
+  const at = s.indexOf("*");
+  if (at < 0) return s;
+  const before = s.slice(0, at).trim().split(/\s+/).filter((w, i, all) => i === 0 || w.toLowerCase() !== all[i - 1].toLowerCase()).join(" ");
+  const after = s.slice(at + 1).trim();
+  return before && !(after && GATEWAY.test(before)) ? before : after || s;
+}
 var title = (s) => s.toLowerCase().split(" ").map((w, i) => KEEP.test(w) ? w.toUpperCase() : i > 0 && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 var pretty = (s) => {
   const t = s.replace(/\s+/g, " ").trim();
@@ -429,7 +437,7 @@ function merchantName(raw) {
   const pix = /^pix (recebido|enviado)\s*[-:]?\s*(de[sm]?:?)?\s+(.+)$/i.exec(s);
   if (pix) return `${/receb/i.test(pix[1]) ? "Pix de" : "Pix para"} ${pretty(pix[3].replace(/\s+\d{2}\/\d{2}$/, ""))}`;
   s = s.replace(CITY, "").replace(/BRA$/, (m, at, all) => all === all.toUpperCase() && at > 8 ? "" : m);
-  return pretty(s) || pretty(text);
+  return pretty(starred(s)) || pretty(text);
 }
 
 // src/core/places.ts
@@ -618,7 +626,7 @@ function advice(d, budget) {
       text: `Veio ${formatBRL(last)}, e a média era ${formatBRL(usual)}. Vale conferir a conta ou pedir desconto.`
     });
   }
-  const missing = b.saveTargetCents - b.investedThisMonthCents;
+  const missing = b.saveTargetCents - Math.max(0, b.investedThisMonthCents);
   if (b.incomeCents > 0 && b.saveTargetCents > 0) {
     if (missing <= 0) {
       out.push({ key: "saved", kind: "saved", title: `A meta de guardar de ${mes} está cumprida`, text: `Foram ${formatBRL(b.investedThisMonthCents)} para os investimentos.` });

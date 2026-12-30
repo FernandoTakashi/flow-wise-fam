@@ -60,13 +60,14 @@ function Line({ m, note, to, onClick }: { m: Meter; note: string; to?: string; o
 export function PlanLines({ b, statement, onSave }: { b: BudgetSummary; statement: string; onSave: () => void }) {
   const { bills, everyday, save } = metersOf(b);
   const limit = (m: Meter) => (m.over ? `${formatBRL(m.cents - m.capCents)} acima de ${m.cap} da renda, que são ${formatBRL(m.capCents)}` : `${m.share}% da renda, o teto é ${m.cap}, ${formatBRL(m.capCents)}`);
-  const missing = b.saveTargetCents - b.investedThisMonthCents;
+  const missing = b.saveTargetCents - save.cents;
+  const goal = missing <= 0 ? `Meta de ${formatBRL(b.saveTargetCents)} cumprida` : `Faltam ${formatBRL(missing)} para a meta de ${save.cap}`;
   return (
     <div className="mt-3">
       <Line m={bills} to="/fixos" note={limit(bills)} />
       <Line m={everyday} to={statement} note={limit(everyday)} />
       <Line m={save} onClick={onSave} note={b.saveTargetCents === 0 ? 'Sem meta, toque para pôr uma'
-        : missing <= 0 ? `Meta de ${formatBRL(b.saveTargetCents)} cumprida` : `Faltam ${formatBRL(missing)} para a meta de ${save.cap}`} />
+        : b.investedThisMonthCents < 0 ? `${goal}. Neste mês saíram ${formatBRL(-b.investedThisMonthCents)} dos investimentos` : goal} />
     </div>
   );
 }
