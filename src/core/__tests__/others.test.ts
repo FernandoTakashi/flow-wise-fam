@@ -15,7 +15,7 @@ const inv = (accountId: string, refMonth: number, o: Partial<CardInvoice> = {}):
   closingDate: `2026-${String(refMonth + 1).padStart(2, '0')}-03`, dueDate: `2026-${String(refMonth + 1).padStart(2, '0')}-10`, status: 'open', ...o,
 });
 const onCard = (accountId: string, refMonth: number, o: Partial<Transaction>) => tx({ accountId, refMonth, cardInvoiceId: `${accountId}${refMonth}`, ...o });
-const bia = (o: Partial<OtherPerson> = {}): OtherPerson => ({ id: 'bia', walletId: 'w', name: 'Bia', since: '2026-06-01', archived: false, ...o });
+const bia = (o: Partial<OtherPerson> = {}): OtherPerson => ({ id: 'bia', walletId: 'w', name: 'Bia', since: '2026-06-01', openingCents: 0, archived: false, ...o });
 const rec = (o: Partial<Recurrence>): Recurrence => ({
   id: 'r', walletId: 'w', description: 'Aula', kind: 'income', amountCents: 30000, day: 5, frequency: 'monthly', startDate: '2026-06-01',
   active: true, autopay: false, variableAmount: false, shared: false, installmentsDone: 0, ...o,
@@ -109,6 +109,13 @@ describe('othersBalances', () => {
     });
     expect(cents(d)).toBe(-30000);
     expect(computeBudget(d, 5, 2026).incomeCents).toBe(0);
+  });
+  it('começa pelo saldo que já existia, guardado ou devido', () => {
+    const card = [onCard('dela', 6, { amountCents: 125000 })];
+    expect(cents(base({ otherPeople: [bia({ openingCents: 20000 })] }))).toBe(20000);
+    expect(cents(base({ otherPeople: [bia({ openingCents: 20000 })], transactions: card }))).toBe(-105000);
+    expect(cents(base({ otherPeople: [bia({ openingCents: -5000 })], transactions: card }))).toBe(-130000);
+    expect(othersBalances(base({ otherPeople: [bia({ openingCents: 20000 })], transactions: card }))[0].entries.map((e) => e.kind)).toEqual(['invoice', 'opening']);
   });
   it('conta encerrada não aparece', () => {
     expect(othersBalances(base({ otherPeople: [bia({ archived: true })] }))).toEqual([]);

@@ -789,6 +789,7 @@ function othersBalances(d) {
       entries.push({ key: t.id, kind: "tx", id: t.id, dateISO: t.date, cents: t.kind === "income" ? theirs.cents : -theirs.cents, tx: t });
     }
     entries.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+    if (person.openingCents) entries.push({ key: "comeco", kind: "opening", id: person.id, dateISO: person.since, cents: person.openingCents });
     return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries };
   });
 }
@@ -938,6 +939,7 @@ var mapOtherPerson = (r) => ({
   walletId: r.wallet_id,
   name: r.name,
   since: r.since,
+  openingCents: Number(r.opening_cents ?? 0),
   archived: !!r.archived
 });
 var cents = (v) => v == null ? null : Number(v);

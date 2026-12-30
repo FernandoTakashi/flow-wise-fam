@@ -40,8 +40,8 @@ export function invoiceShare(d: FinanceData, cardId: string, view: InvoiceView):
 
 export interface OtherEntry {
   key: string;
-  kind: 'invoice' | 'tx';
-  /** id do cartão ou do lançamento */
+  kind: 'invoice' | 'tx' | 'opening';
+  /** id do cartão, do lançamento ou da pessoa (saldo do começo) */
   id: string;
   dateISO: string;
   /** a favor da pessoa entra positivo; o que saiu por ela, negativo */
@@ -94,6 +94,8 @@ export function othersBalances(d: FinanceData): OtherBalance[] {
       entries.push({ key: t.id, kind: 'tx', id: t.id, dateISO: t.date, cents: t.kind === 'income' ? theirs.cents : -theirs.cents, tx: t });
     }
     entries.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+    // veio antes de tudo
+    if (person.openingCents) entries.push({ key: 'comeco', kind: 'opening', id: person.id, dateISO: person.since, cents: person.openingCents });
     return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries };
   });
 }

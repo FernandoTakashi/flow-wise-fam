@@ -12,12 +12,21 @@ import { cn } from '@/lib/utils';
 import { invoiceWhen } from '@/components/bank/names';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Field } from '@/components/Field';
+import { MoneyInput } from '@/components/MoneyInput';
+import { RowSelect } from '@/components/Picker';
 import { H2, Row } from '@/components/Row';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 const PREVIEW = 6;
+
+type Side = 'none' | 'kept' | 'owed';
+const SIDES = [
+  { value: 'none', label: 'Zerado' },
+  { value: 'kept', label: 'Eu já guardava' },
+  { value: 'owed', label: 'Já me devia' },
+];
 
 const status = (cents: number): string => (cents > 0 ? 'você guarda' : cents < 0 ? 'te deve' : 'tudo certo');
 
@@ -62,6 +71,7 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
   const { person, cents, entries } = b;
 
   const lineOf = (e: OtherEntry): { name: string; sub: string } => {
+    if (e.kind === 'opening') return { name: 'Saldo no começo', sub: `${e.cents > 0 ? 'já guardado' : 'já devia'} em ${formatDayMonthShort(e.dateISO)}` };
     if (e.view) {
       const card = accounts.find((a) => a.id === e.id);
       return { name: `Fatura de ${MONTHS_PT[e.view.refMonth - 1].toLowerCase()}`, sub: `${card ? `${accountLabel(card)}, ` : ''}${e.view.phase === 'open' ? 'ainda aberta, ' : ''}${invoiceWhen(e.view)}` };
@@ -102,7 +112,7 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
       )}
       <div className="mt-6 grid gap-2.5">
         <Button asChild variant="secondary"><Link to={`/extrato?quem=${encodeURIComponent(otherWho(person.id))}`}>Ver no extrato</Link></Button>
-        <Button variant="secondary" onClick={() => setEditing(true)}>Mudar nome ou começo</Button>
+        <Button variant="secondary" onClick={() => setEditing(true)}>Mudar nome ou saldo do começo</Button>
         <ConfirmDialog title={`Encerrar a conta com ${person.name}?`} confirmLabel="Encerrar"
           description={`${cents !== 0 ? `Ainda há ${formatBRL(Math.abs(cents))} em aberto. ` : ''}O nome sai das telas. O que já foi marcado continua fora dos seus gastos.`}
           onConfirm={async () => { await removeOtherPerson(person.id); onClose(); }}
@@ -117,12 +127,25 @@ function EditPerson({ b, onDone }: { b: OtherBalance; onDone: () => void }) {
   const { busy, run } = useRun();
   const [name, setName] = useState(b.person.name);
   const [since, setSince] = useState(b.person.since);
+  const [side, setSide] = useState<Side>(b.person.openingCents === 0 ? 'none' : b.person.openingCents > 0 ? 'kept' : 'owed');
+  const [opening, setOpening] = useState(Math.abs(b.person.openingCents));
+  const openingCents = side === 'none' ? 0 : side === 'kept' ? opening : -opening;
   return (
-    <form className="space-y-5 pt-2" onSubmit={async (e) => { e.preventDefault(); if (await run(() => updateOtherPerson(b.person.id, { name: name.trim(), since }), 'Guardado')) onDone(); }}>
+    <form className="space-y-5 pt-2" onSubmit={async (e) => { e.preventDefault(); if (await run(() => updateOtherPerson(b.person.id, { name: name.trim(), since, openingCents }), 'Guardado')) onDone(); }}>
       <Field label="Nome"><Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></Field>
-      <Field label="Contar desde" hint="Entram as faturas que vencem e os Pix feitos deste dia em diante. Volte a data para incluir o que ficou para trás.">
+      <Field label="Contar desde" hint="Entram as faturas que vencem e os Pix feitos deste dia em diante.">
         <Input type="date" value={since} max={today} onChange={(e) => setSince(e.target.value)} required />
       </Field>
+      <div>
+        <RowSelect label="Saldo no começo" value={side} onChange={(v) => setSide(v as Side)} options={SIDES} />
+        {side !== 'none' && (
+          <div className="mt-3">
+            <Field label={side === 'kept' ? 'Quanto você já guardava' : 'Quanto já te devia'} hint="Sem contar as faturas e os Pix que entram a partir da data.">
+              <MoneyInput valueCents={opening} onChangeCents={setOpening} />
+            </Field>
+          </div>
+        )}
+      </div>
       <div className="grid gap-2.5">
         <Button type="submit" disabled={busy || !name.trim() || !since}>{busy ? 'Salvando…' : 'Guardar'}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>Voltar</Button>

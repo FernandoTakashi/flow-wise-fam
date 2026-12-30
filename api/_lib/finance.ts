@@ -451,7 +451,8 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
 
   // Lançamento de recorrência não-cartão: a competência fica presa à âncora da
   // ocorrência (occ_month/occ_year), não à data.
-  const pinnedToOcc = current.recurrence_id && acc?.kind !== 'card' && current.occ_month != null;
+  // O do banco já está no mês em que o dinheiro saiu, mesmo que pague a conta de outro.
+  const pinnedToOcc = current.source !== 'import' && current.recurrence_id && acc?.kind !== 'card' && current.occ_month != null;
   if (pinnedToOcc) {
     row.ref_month = current.occ_month;
     row.ref_year = current.occ_year;

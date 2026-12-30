@@ -324,7 +324,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function otherPerson(req: VercelRequest, res: VercelResponse, db: any, walletId: string, body: Body) {
   const name = typeof body.name === 'string' ? body.name.trim() : undefined;
-  if (name === '' || (body.since !== undefined && !ISO_DAY.test(String(body.since)))) { res.status(400).json({ error: 'invalid_person' }); return; }
+  if (name === '' || (body.since !== undefined && !ISO_DAY.test(String(body.since))) || (body.openingCents !== undefined && !Number.isSafeInteger(body.openingCents))) { res.status(400).json({ error: 'invalid_person' }); return; }
   if (req.method === 'POST') {
     if (!name || !body.since) { res.status(400).json({ error: 'missing_fields' }); return; }
     const { data, error } = await db.from('other_people').insert({ wallet_id: walletId, name, since: body.since }).select('id').single();
@@ -339,6 +339,7 @@ async function otherPerson(req: VercelRequest, res: VercelResponse, db: any, wal
     if (name !== undefined) row.name = name;
     if (body.since !== undefined) row.since = body.since;
     if (body.archived !== undefined) row.archived = !!body.archived;
+    if (body.openingCents !== undefined) row.opening_cents = body.openingCents;
     const { error } = await db.from('other_people').update(row).eq('id', body.id);
     if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }
     res.status(200).json({ ok: true });

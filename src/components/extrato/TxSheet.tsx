@@ -117,7 +117,7 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
         <RowSelect label="Conta fixa" title="Que conta fixa é esta?" value="" disabled={disabled}
           options={[{ value: '', label: 'Não é conta fixa' }, ...fixos.map(({ occ, month, year }) => ({
             value: `${occ.recurrence.id}|${month}|${year}`, label: `${occ.recurrence.description} de ${MONTHS_PT[month].toLowerCase()}`,
-            hint: `previsto ${formatBRL(occ.estimatedCents)}`, icon: <FixoIcon rec={occ.recurrence} />,
+            hint: `${occ.installmentNo ? `parcela ${occ.installmentNo} de ${occ.installmentsTotal}, ` : ''}previsto ${formatBRL(occ.estimatedCents)}`, icon: <FixoIcon rec={occ.recurrence} />,
           }))]}
           onChange={(v) => { const [rec, month, year] = v.split('|'); void run(() => linkRecurrenceTx(rec, Number(month), Number(year), t.id), 'Conta fixa resolvida'); }} />
       )}

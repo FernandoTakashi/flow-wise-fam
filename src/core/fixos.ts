@@ -82,10 +82,24 @@ export function fixoQuestions(d: FinanceData): FixoQuestion[] {
   });
 }
 
+/** Empréstimo dá pra adiantar: a próxima parcela em aberto, por mais longe que vença. */
+function nextParcels(d: FinanceData, t: Transaction): { occ: OccurrenceView; month: number; year: number }[] {
+  const [y, m] = t.date.split('-').map(Number);
+  return d.recurrences.filter((r) => r.active && r.kind === t.kind && r.installmentsTotal).flatMap((r) => {
+    for (let o = -1; o <= r.installmentsTotal!; o += 1) {
+      const ref = new Date(y, m - 1 + o, 1);
+      const month = ref.getMonth(); const year = ref.getFullYear();
+      const occ = recurrenceOccurrences({ ...d, recurrences: [r] }, month, year).find((x) => x.status === 'none');
+      if (occ) return [{ occ, month, year }];
+    }
+    return [];
+  });
+}
+
 /** Contas fixas em aberto que este lançamento pode ser, a de vencimento mais perto primeiro. */
 export function openFixosFor(d: FinanceData, t: Transaction): { occ: OccurrenceView; month: number; year: number }[] {
   const [y, m] = t.date.split('-').map(Number);
-  return [-1, 0, 1].flatMap((o) => {
+  const near = [-1, 0, 1].flatMap((o) => {
     const ref = new Date(y, m - 1 + o, 1);
     const month = ref.getMonth(); const year = ref.getFullYear();
     return recurrenceOccurrences(d, month, year)
@@ -93,4 +107,5 @@ export function openFixosFor(d: FinanceData, t: Transaction): { occ: OccurrenceV
       .map((occ) => ({ occ, month, year }));
   }).filter((x) => Math.abs(daysBetween(t.date, x.occ.dueDateISO)) <= WINDOW_DAYS + 10)
     .sort((a, b) => Math.abs(daysBetween(t.date, a.occ.dueDateISO)) - Math.abs(daysBetween(t.date, b.occ.dueDateISO)));
+  return [...near, ...nextParcels(d, t).filter((x) => !near.some((n) => n.occ.recurrence.id === x.occ.recurrence.id))];
 }

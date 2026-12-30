@@ -146,6 +146,8 @@ export interface OtherPerson {
   name: string;
   /** a conta com ela começa neste dia; antes, só sai dos nossos números */
   since: string;
+  /** o saldo que já existia no começo: positivo = guardado com a gente, negativo = ela devia */
+  openingCents: number;
   archived: boolean;
 }
 

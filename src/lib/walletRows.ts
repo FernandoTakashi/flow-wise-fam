@@ -24,7 +24,7 @@ export const mapAccount = (r: any): Account => ({
   archived: !!r.archived, otherPersonId: r.other_person_id ?? null,
 });
 export const mapOtherPerson = (r: any): OtherPerson => ({
-  id: r.id, walletId: r.wallet_id, name: r.name, since: r.since, archived: !!r.archived,
+  id: r.id, walletId: r.wallet_id, name: r.name, since: r.since, openingCents: Number(r.opening_cents ?? 0), archived: !!r.archived,
 });
 const cents = (v: any): number | null => (v == null ? null : Number(v));
 export const mapBankRow = (r: any) => ({

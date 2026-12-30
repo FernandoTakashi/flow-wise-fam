@@ -45,6 +45,13 @@ describe('de quem é o lançamento', () => {
   });
 });
 
+it('mudar a categoria de uma parcela adiantada não a tira do mês em que o dinheiro saiu', async () => {
+  tables.accounts.push({ id: 'cc', wallet_id: 'w', kind: 'checking', name: 'Conta', closing_day: null, due_day: null });
+  tables.transactions.push(parcel(1, 12, { id: 'emp', account_id: 'cc', installment_no: null, installment_of: null, recurrence_id: 'r', occ_month: 2, occ_year: 2027 }));
+  await save('emp', { categoryId: 'c2' });
+  expect(of('emp')).toMatchObject({ ref_month: 12, ref_year: 2026, category_id: 'c2' });
+});
+
 it('a devolução que veio do banco no cartão aceita categoria', async () => {
   await save('dev', { categoryId: 'c2' });
   expect(of('dev').category_id).toBe('c2');

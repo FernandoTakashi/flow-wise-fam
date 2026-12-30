@@ -195,7 +195,7 @@ interface FinanceApi {
   deleteCategory(id: UUID): Promise<void>;
   /** só cria: quem chama marca o cartão ou o lançamento em seguida */
   addOtherPerson(p: { name: string; since: string }): Promise<UUID>;
-  updateOtherPerson(id: UUID, patch: Partial<{ name: string; since: string; archived: boolean }>): Promise<void>;
+  updateOtherPerson(id: UUID, patch: Partial<{ name: string; since: string; openingCents: number; archived: boolean }>): Promise<void>;
   /** com algo marcado, só encerra a conta */
   removeOtherPerson(id: UUID): Promise<void>;
   /** o saldo com cada pessoa de fora */

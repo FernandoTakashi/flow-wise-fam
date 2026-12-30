@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FinanceData } from '@/core';
-import { amountSuggestion, endOfFixo, fixoCandidates, fixoQuestions, openFixosFor, recurrenceOccurrences } from '@/core';
+import { amountSuggestion, computeBudget, endOfFixo, fixoCandidates, fixoQuestions, openFixosFor, recurrenceOccurrences } from '@/core';
 import type { Recurrence, Transaction } from '@/types';
 
 const rent = {
@@ -54,6 +54,22 @@ describe('qual lançamento é a conta fixa', () => {
     const zero = { ...paid(12, 0), source: 'app' as const };
     expect(openFixosFor(base([zero, t]), t)[0].month).toBe(11);
     expect(openFixosFor(base([t]), { ...t, kind: 'income' })).toHaveLength(0);
+  });
+
+  it('empréstimo adiantado: oferece a próxima parcela, conta no mês em que saiu e acaba no total', () => {
+    const loan = { ...rent, id: 'l', description: 'Empréstimo', day: 2, startDate: '2026-12-01', installmentsTotal: 3, accountId: 'c' } as Recurrence;
+    const pay = (id: string, day: number, n?: number) => tx(id, `2026-12-${String(day).padStart(2, '0')}`, 80000 - day * 100, {
+      description: 'Transferência enviada pelo Pix', ...(n == null ? {} : { recurrenceId: 'l', occMonth: ((11 + n) % 12) + 1, occYear: n ? 2027 : 2026 }),
+    });
+    const of = (list: Transaction[]) => base(list, { recurrences: [loan], accounts: [{ id: 'c', walletId: 'w', name: 'Conta', kind: 'checking', openingBalanceCents: 0, archived: false }], today: '2026-12-30' });
+    const last = pay('c3', 26);
+    expect(openFixosFor(of([pay('a1', 2, 0), pay('b2', 18, 1), last]), last).map((x) => [x.occ.installmentNo, x.month, x.year])).toEqual([[3, 1, 2027]]);
+
+    const all = of([pay('a1', 2, 0), pay('b2', 18, 1), pay('c3', 26, 2)]);
+    expect(openFixosFor(all, last)).toEqual([]);
+    expect(computeBudget(all, 11, 2026)).toMatchObject({ billsCents: 235400, everydayCents: 0 });
+    expect(computeBudget(all, 0, 2027).billsCents).toBe(0);
+    expect(recurrenceOccurrences(all, 2, 2027)).toEqual([]);
   });
 });
 
