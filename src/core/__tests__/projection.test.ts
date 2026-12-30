@@ -26,7 +26,7 @@ const inv = (o: Partial<CardInvoice>): CardInvoice => ({
 const base = (o: Partial<FinanceData> = {}): FinanceData => ({
   transactions: [], accounts: [acc({}), acc({ id: 'card', kind: 'card', closingDay: 28, dueDay: 5 })],
   categories: [], categoryBudgets: [], recurrences: [], invoices: [],
-  investments: [], members: [], periodLocks: [], settings: null, today: '2026-06-20', ...o,
+  investments: [], members: [], periodLocks: [], today: '2026-06-20', ...o,
 });
 
 describe('everydaySpend', () => {

@@ -10,12 +10,12 @@ import { apiFetch } from '@/lib/api';
 import * as core from '@/core';
 import { accountBalance, cardCommitted } from '@/core';
 import type {
-  CardNow, FinanceData, OccurrenceView, InvoiceView, MemberSpend, MonthSummary, BudgetSummary,
+  FinanceData, OccurrenceView, InvoiceView, MemberSpend, BudgetSummary,
 } from '@/core';
 import type {
   Account, AccountKind, BudgetGroup, CardInvoice, Category, CategoryBudget, CategoryKind, InvoiceStatus,
   Investment, MonthlyFilter, PeriodLock, Profile, Recurrence, Transaction, TxKind,
-  TxStatus, UUID, Wallet, WalletMember, WalletSettings,
+  TxStatus, UUID, Wallet, WalletMember,
 } from '@/types';
 
 const WALLET_KEY = 'financeapp.walletId';
@@ -89,9 +89,6 @@ const mapInvestment = (r: any): Investment => ({
   fixedAnnualRate: r.fixed_annual_rate == null ? null : Number(r.fixed_annual_rate),
   purchaseDate: r.purchase_date, dueDate: r.due_date, refreshedAt: r.refreshed_at,
 });
-const mapSettings = (r: any): WalletSettings => ({
-  walletId: r.wallet_id, defaultYieldBps: Number(r.default_yield_bps ?? 0),
-});
 const mapLock = (r: any): PeriodLock => ({
   walletId: r.wallet_id, refMonth: r.ref_month, refYear: r.ref_year, lockedBy: r.locked_by, lockedAt: r.locked_at,
 });
@@ -103,11 +100,11 @@ interface SnapshotRows {
   invoices: unknown[]; transactions: unknown[]; investments: unknown[];
   /** ausente quando a API publicada ainda é a versão anterior */
   bankAccounts?: unknown[];
-  settings: unknown | null; periodLocks: unknown[]; locksError?: string;
+  periodLocks: unknown[]; locksError?: string;
 }
 
 async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
-  const [m, a, c, cb, rec, inv, tx, i, b, s, l] = await Promise.all([
+  const [m, a, c, cb, rec, inv, tx, i, b, l] = await Promise.all([
     supabase.from('wallet_members').select('wallet_id, user_id, role, profiles(id, name, email)').eq('wallet_id', wid),
     supabase.from('accounts').select('*').eq('wallet_id', wid).order('created_at'),
     supabase.from('categories').select('*').eq('wallet_id', wid).order('name'),
@@ -118,7 +115,6 @@ async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
       .order('date', { ascending: false }).order('created_at', { ascending: true }).order('id').range(from, to)),
     supabase.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', wid).order('balance_cents', { ascending: false }),
     supabase.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', wid),
-    supabase.from('wallet_settings').select('*').eq('wallet_id', wid).maybeSingle(),
     supabase.from('period_locks').select('*').eq('wallet_id', wid),
   ]);
   for (const res of [m, a, c, cb, rec, inv, i, b]) if (res.error) throw res.error;
@@ -126,7 +122,7 @@ async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
     members: m.data ?? [], accounts: a.data ?? [], categories: c.data ?? [], categoryBudgets: cb.data ?? [],
     recurrences: rec.data ?? [],
     invoices: inv.data ?? [], transactions: tx, investments: i.data ?? [], bankAccounts: b.data ?? [],
-    settings: s.data ?? null, periodLocks: l.data ?? [], locksError: l.error?.message,
+    periodLocks: l.data ?? [], locksError: l.error?.message,
   };
 }
 
@@ -214,7 +210,6 @@ interface FinanceApi {
   invoices: CardInvoice[];
   transactions: Transaction[];
   investments: Investment[];
-  settings: WalletSettings | null;
   periodLocks: PeriodLock[];
   selectedMonth: MonthlyFilter;
 
@@ -235,15 +230,13 @@ interface FinanceApi {
   /** null = o banco não informou o limite */
   cardLimitCents(cardId: UUID): number | null;
   invoiceView(cardId: UUID, month: number, year: number): InvoiceView;
-  /** faturas que importam hoje, sem depender do mês escolhido */
-  cardNow(cardId: UUID): CardNow;
+  /** a fatura que importa hoje: a do mês atual, ou uma anterior ainda sem pagar */
+  cardNow(cardId: UUID): InvoiceView;
   /** quanto do saldo de hoje sobra depois do que sai antes da próxima entrada */
   cashAhead(): core.CashAhead;
-  monthTransactionsByDate(month: number, year: number): Transaction[];
-  monthTransactionsByRef(month: number, year: number): Transaction[];
-  monthSummary(month: number, year: number): MonthSummary;
   recurrenceOccurrences(month: number, year: number): OccurrenceView[];
-  projection(horizon: number): core.ProjectionRow[];
+  /** os meses que passaram, o atual e os próximos `horizon` */
+  timeline(horizon: number): core.TimelineMonth[];
   everydaySpend(): core.EverydaySpend;
   spendByMember(month: number, year: number): MemberSpend[];
   jointSpendCents(month: number, year: number): number;
@@ -276,7 +269,6 @@ interface FinanceApi {
 
   updateTransaction(id: UUID, patch: Partial<NewTransaction>): Promise<void>;
   deleteTransaction(id: UUID): Promise<void>;
-  setTransactionStatus(id: UUID, status: TxStatus): Promise<void>;
   /** `realAmountCents` = valor conferido (banco/fatura real), se diferente da soma dos lançamentos — cria um ajuste automático pela diferença. */
   payCardInvoice(cardId: UUID, month: number, year: number, fromAccountId: UUID, dateISO: string, memberId: UUID | null, realAmountCents?: number | null): Promise<void>;
   unpayCardInvoice(invoiceId: UUID): Promise<void>;
@@ -292,7 +284,6 @@ interface FinanceApi {
   unmarkRecurrenceOccurrence(recurrenceId: UUID, month: number, year: number): Promise<void>;
 
 
-  updateSettings(patch: Partial<{ defaultYieldBps: number }>): Promise<void>;
 
   lockPeriod(month: number, year: number): Promise<void>;
   unlockPeriod(month: number, year: number): Promise<void>;
@@ -325,7 +316,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const [invoices, setInvoices] = useState<CardInvoice[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [investments, setInvestments] = useState<Investment[]>([]);
-  const [settings, setSettings] = useState<WalletSettings | null>(null);
   const [periodLocks, setPeriodLocks] = useState<PeriodLock[]>([]);
   const [selectedMonth, setSelectedMonth] = useState<MonthlyFilter>(() => {
     const d = new Date();
@@ -340,8 +330,8 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   // Retrato imutável da carteira — entrada de todos os seletores de `@/core`.
   const data: FinanceData = useMemo(() => ({
     transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments,
-    members, periodLocks, settings, today,
-  }), [transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments, members, periodLocks, settings, today]);
+    members, periodLocks, today,
+  }), [transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments, members, periodLocks, today]);
 
   const serverNow = useCallback(() => new Date(Date.now() + skewRef.current), []);
   const computeToday = useCallback(() => setToday(spDateISO(new Date(Date.now() + skewRef.current))), []);
@@ -374,13 +364,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     setTransactions(rows.transactions.map(mapTransaction));
     setInvestments(rows.investments.map(mapInvestment));
     setPeriodLocks(rows.periodLocks.map(mapLock));
-
-    let s = rows.settings;
-    if (!s) {
-      const ins = await supabase.from('wallet_settings').insert({ wallet_id: wid }).select().single();
-      s = ins.data;
-    }
-    setSettings(s ? mapSettings(s) : { walletId: wid, defaultYieldBps: 0 });
   }, []);
 
   const syncServerClock = useCallback(async () => {
@@ -592,12 +575,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     await reload();
   };
 
-  const setTransactionStatus: FinanceApi['setTransactionStatus'] = async (id, status) => {
-    const wid = requireWallet();
-    await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'transaction', walletId: wid, id, status }) });
-    await reload();
-  };
-
   const payCardInvoice: FinanceApi['payCardInvoice'] = async (cardId, month, year, fromAccountId, dateISO, memberId, realAmountCents) => {
     const wid = requireWallet();
     const card = accounts.find((a) => a.id === cardId);
@@ -719,12 +696,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     await reload();
   };
 
-  const updateSettings: FinanceApi['updateSettings'] = async (patch) => {
-    const wid = requireWallet();
-    await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'settings', walletId: wid, ...patch }) });
-    setSettings((s) => (s ? { ...s, ...patch } : s));
-  };
-
   const lockPeriod: FinanceApi['lockPeriod'] = async (month, year) => {
     const wid = requireWallet();
     await apiFetch('/actions', { method: 'POST', body: JSON.stringify({ resource: 'period', walletId: wid, month, year, action: 'lock' }) });
@@ -762,12 +733,6 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const invoiceView = useCallback(
     (cardId: UUID, month: number, year: number): InvoiceView => core.computeInvoiceView(data, cardId, month, year), [data],
   );
-  const monthTransactionsByDate = useCallback(
-    (month: number, year: number) => core.monthTxByDate(transactions, month, year), [transactions],
-  );
-  const monthTransactionsByRef = useCallback(
-    (month: number, year: number) => core.monthTxByRef(transactions, month, year), [transactions],
-  );
   const recurrenceOccurrences = useCallback(
     (month: number, year: number): OccurrenceView[] => core.recurrenceOccurrences(data, month, year), [data],
   );
@@ -783,10 +748,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const isPeriodLocked = useCallback(
     (month: number, year: number) => core.isPeriodLocked(periodLocks, month, year), [periodLocks],
   );
-  const monthSummary = useCallback(
-    (month: number, year: number): MonthSummary => core.monthSummary(data, month, year), [data],
-  );
-  const projection = useCallback((horizon: number) => core.projection(data, horizon), [data]);
+  const timeline = useCallback((horizon: number) => core.timeline(data, horizon), [data]);
   const everydaySpend = useCallback(() => core.everydaySpend(data), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
   const budgetSummary = useCallback(
@@ -798,23 +760,23 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
 
   const value: FinanceApi = {
     loading, userId, profile, today, wallets, walletId, wallet, role, members,
-    accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, settings, periodLocks, selectedMonth,
+    accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, periodLocks, selectedMonth,
     setWallet, setSelectedMonth, reload,
     cards: cardsMemo, spendingAccounts: spendingAccountsMemo, activeCategories: activeCategoriesMemo,
     categoryName, memberName, accountName,
     accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents, cardNow, cashAhead,
-    invoiceView, monthTransactionsByDate, monthTransactionsByRef, monthSummary, recurrenceOccurrences,
-    projection, everydaySpend,
+    invoiceView, recurrenceOccurrences,
+    timeline, everydaySpend,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
     totalInvestedCents, budgetSummary,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
     addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget,
-    updateTransaction, deleteTransaction, setTransactionStatus,
+    updateTransaction, deleteTransaction,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,
     addRecurrence, updateRecurrence, deleteRecurrence,
     markRecurrenceOccurrence, setRecurrenceOccurrenceAmount, unmarkRecurrenceOccurrence,
-    updateSettings, lockPeriod, unlockPeriod,
+    lockPeriod, unlockPeriod,
   };
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;

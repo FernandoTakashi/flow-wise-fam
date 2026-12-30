@@ -1,70 +1,65 @@
-// Contas da carteira nas cores e logos dos bancos. Tocar abre os últimos movimentos.
+// Contas lado a lado nas cores dos bancos. Tocar abre os últimos movimentos.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import * as Dialog from '@radix-ui/react-dialog';
 import { useFinance } from '@/contexts/FinanceContext';
-import { BANK_NAME, bankKey } from '@/core';
+import { bankKey } from '@/core';
+import { useLast } from '@/hooks/use-last';
 import { formatDayMonthShort } from '@/lib/dates';
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { Account, Transaction } from '@/types';
+import { H2 } from '@/components/Row';
+import { Sheet, SheetTitle } from '@/components/Sheet';
+import { Button } from '@/components/ui/button';
 import { BankLogo } from './BankLogo';
-import { firstName } from './names';
+import { accountTitle } from './names';
 import './bank.css';
 
 const RECENT = 8;
+const TILE = 'flex h-[122px] w-[148px] shrink-0 snap-start flex-col justify-between rounded-[20px] p-3.5 text-left transition-transform duration-150 active:scale-[.97]';
 
 export function AccountTiles() {
-  const { spendingAccounts, accountBalanceCents, cashBalanceCents, memberName } = useFinance();
+  const { spendingAccounts, accountBalanceCents, cashBalanceCents, totalInvestedCents, memberName } = useFinance();
   const [open, setOpen] = useState<Account | null>(null);
-  // a folha continua com o conteúdo enquanto desce
-  const [shown, setShown] = useState<Account | null>(null);
+  const shown = useLast(open);
+  const invested = totalInvestedCents();
   if (spendingAccounts.length === 0) return null;
-
-  const title = (a: Account) => {
-    const bank = bankKey(a);
-    if (!a.bank || bank === 'outro') return a.name;
-    return a.bank.ownerId ? `${BANK_NAME[bank]} de ${firstName(memberName(a.bank.ownerId))}` : BANK_NAME[bank];
-  };
 
   return (
     <section>
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-[21px] font-bold leading-tight tracking-[-0.02em]">Nas contas</h2>
-        <span className="font-display text-[21px] font-bold leading-tight tracking-[-0.02em] tabular-nums">{formatBRL(cashBalanceCents())}</span>
-      </div>
-      <div className={cn('grid gap-2.5', spendingAccounts.length > 1 && 'grid-cols-2')}>
+      <H2 aside={formatBRL(cashBalanceCents())}>Contas</H2>
+      <div className="no-bar -mx-[22px] flex snap-x snap-mandatory scroll-px-[22px] gap-2.5 overflow-x-auto px-[22px] pt-1.5 lg:mx-0 lg:grid lg:grid-cols-3 lg:overflow-visible lg:px-0">
         {spendingAccounts.map((a) => (
-          <button key={a.id} type="button" data-bank={bankKey(a)} onClick={() => { setShown(a); setOpen(a); }}
-            className="bank-tone flex h-32 min-w-0 flex-col justify-between rounded-[20px] p-3.5 text-left transition-transform duration-150 active:scale-[.97] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-accent lg:h-[150px]">
-            <span className="block h-[46px] w-[46px] lg:h-[58px] lg:w-[58px]"><BankLogo bank={bankKey(a)} /></span>
-            <span className="block min-w-0">
-              <span className="block truncate text-[13.5px] font-semibold leading-tight">{title(a)}</span>
-              <span className="block truncate font-display text-[21px] font-bold leading-tight tracking-[-0.02em] tabular-nums lg:text-[26px]">{formatBRL(accountBalanceCents(a.id))}</span>
-            </span>
+          <button key={a.id} type="button" data-bank={bankKey(a)} onClick={() => setOpen(a)} className={cn('bank-tone lg:w-auto', TILE)}>
+            <span className="block h-8 w-8"><BankLogo bank={bankKey(a)} /></span>
+            <TileText label={accountTitle(a, memberName)} cents={accountBalanceCents(a.id)} />
           </button>
         ))}
+        {invested > 0 && (
+          <Link to="/investimentos" className={cn('bg-muted lg:w-auto', TILE)}>
+            <span />
+            <TileText label="Guardado" cents={invested} />
+          </Link>
+        )}
       </div>
-
-      <Dialog.Root open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[70] bg-[#22140F]/45 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
-          <Dialog.Content aria-describedby={undefined}
-            className="bank-sheet fixed inset-x-0 bottom-0 z-[71] mx-auto max-h-[88dvh] max-w-[480px] overflow-y-auto rounded-t-[28px] bg-background focus:outline-none">
-            {shown && <AccountSheet account={shown} title={title(shown)} />}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      {shown && <AccountSheet account={shown} open={!!open} onClose={() => setOpen(null)} />}
     </section>
   );
 }
 
+const TileText = ({ label, cents }: { label: string; cents: number }) => (
+  <span className="block min-w-0">
+    <span className="block truncate text-[14px]">{label}</span>
+    <span className="block truncate text-[18px] font-bold leading-snug">{formatBRL(cents)}</span>
+  </span>
+);
+
 const signed = (t: Transaction): number =>
   (t.kind === 'income' || (t.kind === 'transfer' && t.transferCredit) ? t.amountCents : -t.amountCents);
 
-function AccountSheet({ account, title }: { account: Account; title: string }) {
-  const { transactions, today, accountBalanceCents } = useFinance();
+function AccountSheet({ account, open, onClose }: { account: Account; open: boolean; onClose: () => void }) {
+  const { transactions, today, accountBalanceCents, memberName } = useFinance();
   const balance = accountBalanceCents(account.id);
   const recent = transactions
     .filter((t) => t.accountId === account.id && t.date <= today && t.status === 'cleared')
@@ -76,39 +71,36 @@ function AccountSheet({ account, title }: { account: Account; title: string }) {
   const check = !bank || bank.balanceCents == null ? null
     : bank.balanceCents === balance ? `Igual ao banco${when ? `, atualizado em ${when}` : ''}`
       : `No banco: ${formatBRL(bank.balanceCents)}${when ? `, em ${when}` : ''}`;
+  const title = accountTitle(account, memberName);
 
   return (
-    <>
-      <header data-bank={bankKey(account)} className="bank-tone px-[22px] pb-[22px] pt-6">
-        <span className="mb-4 block h-16 w-16"><BankLogo bank={bankKey(account)} /></span>
-        <Dialog.Title className="font-sans text-[14px] font-semibold tracking-normal">{title}{bank?.number ? `, final ${bank.number}` : ''}</Dialog.Title>
-        <div className="font-display text-[38px] font-bold leading-tight tracking-[-0.02em] tabular-nums">{formatBRL(balance)}</div>
-        {check && <div className="text-[13.5px] font-semibold">{check}</div>}
+    <Sheet open={open} onClose={onClose} title={title} header={(
+      <header data-bank={bankKey(account)} className="bank-tone px-6 pb-6 pt-6">
+        <span className="mb-4 block h-12 w-12"><BankLogo bank={bankKey(account)} /></span>
+        <SheetTitle className="font-sans text-[15px] font-semibold tracking-normal">{title}{bank?.number ? `, final ${bank.number}` : ''}</SheetTitle>
+        <div className="font-display text-[40px] font-bold leading-tight tracking-[-0.03em]">{formatBRL(balance)}</div>
+        {check && <div className="text-[14px]">{check}</div>}
       </header>
-      <div className="px-[22px] pb-[calc(24px+env(safe-area-inset-bottom))] pt-2.5">
-        {recent.length === 0 && <p className="py-6 text-sm text-muted-foreground">Nenhum movimento nesta conta ainda.</p>}
-        <ul>
-          {recent.map((t) => {
-            const v = signed(t);
-            const note = t.investMove ? 'investimento' : t.kind === 'transfer' ? 'entre contas' : null;
-            return (
-              <li key={t.id} className="flex justify-between gap-3.5 border-b border-border py-3 text-[15px]">
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">{merchantName(t.description)}</span>
-                  <span className="block text-[14px] text-muted-foreground">{formatDayMonthShort(t.date)}{note ? `, ${note}` : ''}</span>
-                </span>
-                <strong className={cn('shrink-0 tabular-nums', v > 0 && !note && 'text-[#17704A]')}>
-                  {v > 0 ? '+' : '−'}{formatBRL(Math.abs(v)).replace(/^R\$\s*/, '')}
-                </strong>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="mt-[18px] flex gap-2.5">
-          <Link to="/lancamentos" className="flex h-[46px] items-center rounded-[14px] bg-[#EFE6DF] px-5 font-bold">Ver lançamentos</Link>
-          <Dialog.Close className="h-[46px] rounded-[14px] bg-[#EFE6DF] px-5 font-bold">Fechar</Dialog.Close>
-        </div>
-      </div>
-    </>
+    )}>
+      {recent.length === 0 && <p className="py-6 text-muted-foreground">Nenhum movimento nesta conta ainda.</p>}
+      <ul>
+        {recent.map((t) => {
+          const v = signed(t);
+          const note = t.investMove ? 'investimento' : t.kind === 'transfer' ? 'entre contas' : null;
+          return (
+            <li key={t.id} className="flex justify-between gap-4 border-b border-border py-3">
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">{merchantName(t.description)}</span>
+                <span className="block text-[14px] text-muted-foreground">{formatDayMonthShort(t.date)}{note ? `, ${note}` : ''}</span>
+              </span>
+              <span className={cn('shrink-0 font-semibold', v > 0 && !note && 'text-good', note && 'text-muted-foreground')}>
+                {v > 0 ? '+ ' : ''}{formatBRL(Math.abs(v))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <Button asChild variant="secondary" className="mt-5 w-full"><Link to={`/extrato?conta=${account.id}`}>Ver no extrato</Link></Button>
+    </Sheet>
   );
 }

@@ -204,12 +204,6 @@ export interface Investment {
   refreshedAt: string;
 }
 
-export interface WalletSettings {
-  walletId: UUID;
-  /** rendimento estimado ao mês, só pra Projeção: 50 = 0,50% a.m. */
-  defaultYieldBps: number;
-}
-
 export interface PeriodLock {
   walletId: UUID;
   refMonth: number; // 1-12

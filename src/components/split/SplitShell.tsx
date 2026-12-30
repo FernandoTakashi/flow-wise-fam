@@ -1,4 +1,4 @@
-// Shell mínimo do "Dividir" — de propósito NÃO é o Layout/Sidebar da
+// Shell mínimo do "Dividir" — de propósito NÃO é o Layout da
 // carteira: nada de seletor de mês, nada de carteira. Serve tanto pra quem
 // já usa o CaRe Wallet quanto pra visitante sem conta nenhuma.
 import type { ReactNode } from 'react';
@@ -34,7 +34,7 @@ export function SplitShell({ children, isGuest }: { children: ReactNode; isGuest
           )}
           {!isGuest && (
             <Link to="/" className="hidden text-[13px] font-medium text-muted-foreground hover:text-foreground sm:inline">
-              ← Voltar pro CaRe Wallet
+              Voltar pro CaRe Wallet
             </Link>
           )}
           {!isGuest && (

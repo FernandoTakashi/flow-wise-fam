@@ -75,7 +75,6 @@ export const isInMonth = (iso: string, month: number, year: number): boolean => 
   return m === month && y === year;
 };
 
-export const isOnOrBefore = (iso: string, refISO: string): boolean => iso <= refISO;
 
 /**
  * De que mês é a fatura: a que vence até o dia 14 é paga com o dinheiro do mês

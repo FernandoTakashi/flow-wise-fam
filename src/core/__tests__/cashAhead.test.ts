@@ -13,7 +13,7 @@ const fixo = (id: string, kind: 'income' | 'expense', day: number, amountCents: 
 });
 const base = (o: Partial<FinanceData> = {}): FinanceData => ({
   transactions: [compra], accounts: [conta, cartao], categories: [], categoryBudgets: [], invoices: [fatura], investments: [], members: [],
-  periodLocks: [], settings: null, today: '2026-12-29',
+  periodLocks: [], today: '2026-12-29',
   recurrences: [fixo('Salário', 'income', 15, 360000), fixo('Salário 2', 'income', 28, 560000), fixo('Aluguel', 'expense', 5, 85000)], ...o,
 });
 

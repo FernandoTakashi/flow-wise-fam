@@ -7,8 +7,8 @@ import { toast } from '@/hooks/use-toast';
 import { Loader2, Eye, EyeOff } from 'lucide-react';
 import { Mascot } from '@/components/Mascot';
 
-const FIELD = 'h-[52px] rounded-[14px] border-[#E2D7CF] bg-white text-[15px]';
-const LABEL = 'text-[12.5px] font-semibold text-[#5C4C45]';
+const FIELD = 'h-[54px]';
+const LABEL = 'text-[14px] text-muted-foreground';
 
 /** Tela mostrada quando o usuário chega pelo link de "redefinir senha". */
 export default function ResetPassword({ onDone }: { onDone: () => void }) {
@@ -52,7 +52,7 @@ export default function ResetPassword({ onDone }: { onDone: () => void }) {
             <h1 className="font-display text-[28px] font-bold leading-[1.1] tracking-[-0.02em] text-foreground">
               Defina uma nova senha
             </h1>
-            <p className="mt-2 text-[14px] leading-[1.45] text-[#5C4C45]">
+            <p className="mt-2 text-[14px] leading-[1.45] text-muted-foreground">
               Escolha uma senha nova para a sua conta. Depois disso você já entra direto.
             </p>
           </div>
@@ -67,11 +67,11 @@ export default function ResetPassword({ onDone }: { onDone: () => void }) {
                 className={`${FIELD} pr-12`} />
               <button type="button" onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'Ocultar senha' : 'Mostrar senha'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#A9968C]">
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                 {showPw ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
             </div>
-            <p className="text-[11.5px] text-[#7E6E66]">Pelo menos 8 caracteres.</p>
+            <p className="text-[15px] text-muted-foreground">Pelo menos 8 caracteres.</p>
           </div>
 
           <div className="space-y-1.5">
@@ -80,11 +80,11 @@ export default function ResetPassword({ onDone }: { onDone: () => void }) {
               minLength={8} value={confirm} onChange={(e) => setConfirm(e.target.value)} required className={FIELD} />
           </div>
 
-          <Button type="submit" disabled={loading} className="h-[54px] rounded-[14px] text-[16px] font-bold">
+          <Button type="submit" disabled={loading} className="h-[54px]">
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando…</> : 'Salvar nova senha'}
           </Button>
 
-          <button type="button" onClick={cancel} className="text-[13.5px] text-[#7E6E66] hover:underline">
+          <button type="button" onClick={cancel} className="text-[15px] text-muted-foreground hover:underline">
             Cancelar
           </button>
         </form>

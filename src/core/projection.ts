@@ -1,7 +1,6 @@
 import { cards, cashBalanceCents } from './balances';
 import { invoiceLeftCents } from './cashAhead';
 import { computeInvoiceView, isImportedCardCredit } from './invoices';
-import { totalInvestedCents } from './investments';
 import { recurrenceOccurrences } from './recurrences';
 import { monthSummary } from './summary';
 import { isInMonth, isoParts } from '@/lib/dates';
@@ -20,14 +19,10 @@ export interface ProjectionRow {
   /** 0-11 */
   month: number;
   year: number;
-  isCurrent: boolean;
   incomeCents: number;
   expenseCents: number;
-  yieldCents: number;
-  investedCents: number;
   /** pode ficar negativo: é o aviso de que falta dinheiro */
   cashCents: number;
-  totalCents: number;
 }
 
 /**
@@ -68,16 +63,12 @@ export function projection(d: FinanceData, horizon: number): ProjectionRow[] {
   const spend = everydaySpend(d);
   const everyday = spend.cardCents + spend.accountCents;
 
-  const monthlyRate = (d.settings?.defaultYieldBps ?? 0) / 10000;
-
   let cash = cashBalanceCents(d);
-  let invested = totalInvestedCents(d);
   const rows: ProjectionRow[] = [];
 
   for (let i = 0; i <= horizon; i += 1) {
     const ref = new Date(startYear, startMonth + i, 1);
     const month = ref.getMonth(); const year = ref.getFullYear();
-    const yieldCents = invested > 0 ? Math.round(invested * monthlyRate) : 0;
 
     let income: number; let expense: number;       // o que falta acontecer
     let doneIncome = 0; let doneExpense = 0;       // o que já está no saldo (só pra exibir)
@@ -98,14 +89,13 @@ export function projection(d: FinanceData, horizon: number): ProjectionRow[] {
       const fixed = occ.filter((o) => o.recurrence.kind === 'expense' && !o.onCard).reduce((s, o) => s + o.amountCents, 0);
       const invoices = cards(d).reduce((s, c) => s + computeInvoiceView(d, c.id, month, year).projectedCents, 0);
       expense = fixed + invoices + everyday;
-      invested += yieldCents;
     }
     cash += income - expense;
 
     rows.push({
-      month, year, isCurrent: i === 0,
+      month, year,
       incomeCents: doneIncome + income, expenseCents: doneExpense + expense,
-      yieldCents, investedCents: invested, cashCents: cash, totalCents: cash + invested,
+      cashCents: cash,
     });
   }
   return rows;

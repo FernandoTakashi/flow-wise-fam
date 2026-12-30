@@ -2,7 +2,7 @@
 // entrada de todos os seletores puros de `src/core`.
 import type {
   Account, CardInvoice, Category, CategoryBudget, Investment, PeriodLock, Recurrence,
-  Transaction, WalletMember, WalletSettings, UUID, InvoiceStatus,
+  Transaction, WalletMember, UUID, InvoiceStatus,
 } from '@/types';
 
 export type { UUID };
@@ -18,7 +18,6 @@ export interface FinanceData {
   investments: Investment[];
   members: WalletMember[];
   periodLocks: PeriodLock[];
-  settings: WalletSettings | null;
   /** data-corrente (America/Sao_Paulo), yyyy-mm-dd */
   today: string;
 }
@@ -67,16 +66,6 @@ export interface InvoiceView {
 }
 
 export type InvoicePhase = 'upcoming' | 'open' | 'closed' | 'late' | 'paid';
-
-/** As faturas que importam hoje num cartão. */
-export interface CardNow {
-  /** fechada e ainda não paga */
-  toPay: InvoiceView | null;
-  /** a que está recebendo compras */
-  open: InvoiceView;
-  /** a que aparece no cartão: primeiro a que precisa ser paga */
-  main: InvoiceView;
-}
 
 export interface MemberSpend { memberId: UUID; totalCents: number }
 

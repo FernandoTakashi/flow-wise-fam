@@ -80,26 +80,23 @@ export function TelegramIntegration() {
   const deepLink = botUser && token ? `https://t.me/${botUser}?start=${token}` : null;
 
   return (
-    <Card className="max-w-xl">
-      <CardHeader className="p-[22px] pb-3">
+    <Card>
+      <CardHeader>
         <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-[9px] bg-[#E7F2F1] text-accent">
-            <Send className="h-5 w-5" />
-          </span>
           <div>
-            <CardTitle className="font-display text-[15.5px] font-bold">Telegram</CardTitle>
-            <p className="text-[12px] text-muted-foreground">Lance gastos por mensagem, sem abrir o app</p>
+            <CardTitle>Telegram</CardTitle>
+            <p className="text-[14px] text-muted-foreground">Lance gastos por mensagem, sem abrir o app</p>
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3 p-[22px] pt-0 text-sm">
-        <p className="text-[12.5px] text-muted-foreground">
+      <CardContent className="space-y-3">
+        <p className="text-[14px] text-muted-foreground">
           Conecte um chat do Telegram a <strong>{wallet?.name}</strong> para lançar gastos por mensagem
           (“mercado 87,50 nubank”) e receber os lembretes das contas do dia.
         </p>
 
         {!botUser && (
-          <div className="rounded-[12px] border border-[#F2C98A] bg-[#F3EBE5] p-3 text-[12px] text-[#5C4C45]">
+          <div className="rounded-[16px] bg-muted p-4">
             Falta definir <code>VITE_TELEGRAM_BOT_USERNAME</code> no ambiente do app (o nome do bot, sem @).
           </div>
         )}
@@ -107,40 +104,40 @@ export function TelegramIntegration() {
         {loading ? (
           <div className="h-10 animate-pulse rounded-[12px] bg-muted" />
         ) : link ? (
-          <div className="flex items-start justify-between gap-3 rounded-[12px] border border-[#DCEDE7] bg-[#F4F9F7] px-[14px] py-3">
+          <div className="flex items-start justify-between gap-3 rounded-[20px] bg-muted p-4">
             <div className="flex min-w-0 items-start gap-2.5">
-              <CheckCircle2 className="mt-px h-[19px] w-[19px] shrink-0 text-[#1F6B67]" />
+              <CheckCircle2 className="mt-px h-[19px] w-[19px] shrink-0 text-good" />
               <div className="min-w-0">
-                <div className="text-[13px] font-semibold text-[#1F6B67]">
+                <div className="text-[15px] font-semibold text-good">
                   {botUser ? `Conectado a @${botUser}` : 'Conectado'}
                 </div>
-                <div className="truncate text-[11.5px] text-[#3E8B85]">Vinculado à carteira {wallet?.name}</div>
+                <div className="truncate text-[14px] text-muted-foreground">Vinculado à carteira {wallet?.name}</div>
               </div>
             </div>
             <button type="button" disabled={busy} onClick={disconnect}
-              className="shrink-0 text-[12.5px] font-semibold text-[#7E6E66] hover:text-foreground">
+              className="shrink-0 text-[14px] font-semibold text-muted-foreground hover:text-foreground">
               Desconectar
             </button>
           </div>
         ) : deepLink ? (
           <div className="space-y-2">
-            <p className="text-[11.5px] font-bold uppercase tracking-wide text-[#7E6E66]">Conectar outro chat</p>
+            <p className="font-semibold">Conectar outro chat</p>
             <div className="flex gap-2">
               <Input readOnly value={deepLink}
-                className="h-[38px] rounded-[10px] border-[#EAE1DA] bg-[#FDFAF8] font-mono text-[12.5px] text-[#5C4C45]"
+                className="min-w-0"
                 onFocus={(e) => e.currentTarget.select()} />
-              <Button size="sm" className="h-[38px] shrink-0 bg-accent text-white hover:bg-accent/90"
+              <Button className="shrink-0"
                 onClick={() => { void navigator.clipboard?.writeText(deepLink); toast({ title: 'Link copiado' }); }}>
                 <Copy className="mr-1.5 h-3.5 w-3.5" /> Copiar
               </Button>
             </div>
-            <p className="text-[11.5px] text-[#7E6E66]">
+            <p className="text-[14px] text-muted-foreground">
               Abra no celular com o Telegram instalado e toque em <strong>Iniciar</strong>. Expira em 10 min.
             </p>
-            <p className="text-[11px] text-muted-foreground">Aguardando a confirmação do bot…</p>
+            <p className="text-[14px] text-muted-foreground">Aguardando a confirmação do bot…</p>
           </div>
         ) : (
-          <Button className="h-[38px]" disabled={busy || !botUser} onClick={generate}>
+          <Button disabled={busy || !botUser} onClick={generate}>
             <Send className="mr-2 h-4 w-4" /> Gerar link de conexão
           </Button>
         )}

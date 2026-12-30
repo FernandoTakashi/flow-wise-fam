@@ -16,7 +16,7 @@ export function cn(...inputs: ClassValue[]) {
 // cortado fora da área visível de verdade, parecendo "grudado" no topo.
 export const SHEET_DIALOG_CLASS =
   'max-h-[92dvh] overflow-y-auto max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:max-w-none ' +
-  'max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[28px] max-sm:border-x-0 max-sm:border-b-0';
+  'max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[28px]';
 
 /** UUID v4 — usa crypto.randomUUID quando disponível, com fallback. */
 export function newId(): string {

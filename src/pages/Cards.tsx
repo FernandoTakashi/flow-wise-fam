@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { PageHeader, EmptyState } from '@/components/PageHeader';
-import { OnboardingTip } from '@/components/OnboardingTip';
+import { EmptyState, PageHeader, PageLoading } from '@/components/PageHeader';
 import { MoneyInput } from '@/components/MoneyInput';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
@@ -16,8 +15,7 @@ import { cn, SHEET_DIALOG_CLASS } from '@/lib/utils';
 import type { InvoiceView } from '@/core';
 import type { Account } from '@/types';
 import { CardWallet } from '@/components/bank/CardWallet';
-import { UpcomingInvoices } from '@/components/bank/UpcomingInvoices';
-import { CreditCard as CardIcon, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 
 interface FormState { name: string; limitCents: number; closingDay: string; dueDay: string; }
 const emptyForm = (): FormState => ({ name: '', limitCents: 0, closingDay: '', dueDay: '' });
@@ -29,6 +27,7 @@ export default function Cards() {
   } = useFinance();
   const { toast } = useToast();
 
+  const [openId, setOpenId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm());
   const [editing, setEditing] = useState<Account | null>(null);
@@ -38,7 +37,7 @@ export default function Cards() {
   const [payer, setPayer] = useState(userId ?? '');
   const [realAmountCents, setRealAmountCents] = useState<number | null>(null);
 
-  if (loading) return <div className="h-64 animate-pulse rounded-[18px] bg-muted" />;
+  if (loading) return <PageLoading />;
 
   const reset = () => { setForm(emptyForm()); setEditing(null); setShowForm(false); };
   const openEdit = (c: Account) => {
@@ -106,21 +105,21 @@ export default function Cards() {
             description="A fatura volta a ficar em aberto e o lançamento de saída é removido."
             confirmLabel="Estornar"
             onConfirm={() => unpayCardInvoice(view.invoice!.id)}
-            trigger={<Button variant="outline" className="h-[46px]" disabled={locked}>Estornar pagamento</Button>}
+            trigger={<Button variant="outline" size="sm" disabled={locked}>Estornar pagamento</Button>}
           />
         ) : (
-          <Button className="h-[46px]" disabled={locked || view.postedCents <= 0}
+          <Button size="sm" disabled={locked || view.postedCents <= 0}
             onClick={() => { setPayDialog({ card, view }); setPayFrom(spendingAccounts[0]?.id ?? ''); setPayer(userId ?? ''); setRealAmountCents(null); }}>
             Pagar fatura
           </Button>
         )}
         {view.invoice && view.phase !== 'paid' && (
-          <Button variant="outline" className="h-[46px]" disabled={locked}
+          <Button variant="outline" size="sm" disabled={locked}
             onClick={() => toggleClose(view.invoice!.id, view.invoice!.status as 'open' | 'closed')}>
             {view.invoice.status === 'closed' ? 'Reabrir fatura' : 'Fechar fatura'}
           </Button>
         )}
-        <Button variant="outline" size="icon" className="h-[46px] w-[46px]" aria-label="Editar cartão" onClick={() => openEdit(card)}>
+        <Button variant="outline" size="icon" aria-label="Editar cartão" onClick={() => openEdit(card)}>
           <Pencil className="h-4 w-4" />
         </Button>
         <ConfirmDialog
@@ -128,33 +127,23 @@ export default function Cards() {
           description="Só é possível se não houver lançamentos nele."
           confirmLabel="Excluir"
           onConfirm={() => deleteAccount(card.id)}
-          trigger={<Button variant="ghost" size="icon" aria-label="Excluir cartão" className="h-[46px] w-[46px] text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>}
+          trigger={<Button variant="ghost" size="icon" aria-label="Excluir cartão" className="text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>}
         />
       </>
     );
   };
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto lg:max-w-[720px]">
       <PageHeader
         title="Cartões"
-        subtitle="Faturas e limites de hoje"
-        action={<Button variant="outline" onClick={() => { setEditing(null); setForm(emptyForm()); setShowForm(true); }}><Plus className="mr-2 h-4 w-4" /> Novo cartão</Button>}
+        subtitle="Cartão ligado ao banco se atualiza sozinho. Aqui você cuida dos que não têm conexão."
+        action={<Button size="sm" onClick={() => { setEditing(null); setForm(emptyForm()); setShowForm(true); }}>Novo</Button>}
       />
 
-      <OnboardingTip pageKey="cartoes" title="Faturas direto do banco">
-        Fechamento, vencimento, total, pagamento e limite vêm do banco. Toque em um cartão para ver as faturas e as compras.
-      </OnboardingTip>
-
-      {cards.length === 0 ? (
-        <EmptyState icon={<CardIcon className="h-10 w-10" />} title="Nenhum cartão cadastrado"
-          hint="Conecte o banco em Ajustes › Integrações, ou adicione um cartão aqui." />
-      ) : (
-        <div className="grid items-start gap-x-14 gap-y-9 pt-2 lg:grid-cols-[400px_minmax(0,1fr)]">
-          <CardWallet bare actions={manualActions} />
-          <UpcomingInvoices />
-        </div>
-      )}
+      {cards.length === 0
+        ? <EmptyState title="Nenhum cartão" hint="Conecte o banco em Ajustes ou crie um cartão aqui." />
+        : <div className="max-w-[460px]"><CardWallet openId={openId} onOpen={setOpenId} actions={manualActions} /></div>}
 
       <Dialog open={showForm} onOpenChange={(o) => (o ? setShowForm(true) : reset())}>
         <DialogContent className={cn("sm:max-w-md", SHEET_DIALOG_CLASS)}>
@@ -192,14 +181,14 @@ export default function Cards() {
         <DialogContent className={cn("sm:max-w-md", SHEET_DIALOG_CLASS)}>
           <DialogHeader><DialogTitle>Pagar fatura de {payDialog?.card.name}, vence {payDialog && formatDayMonthShort(payDialog.view.dueISO)}</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="rounded-lg bg-muted/50 p-2 text-center text-sm">Lançado no app: <strong className="tabular-nums">{payDialog && formatBRL(payDialog.view.postedCents)}</strong></div>
+            <div className="text-[15px] text-muted-foreground">Lançado no app: <strong className="tabular-nums">{payDialog && formatBRL(payDialog.view.postedCents)}</strong></div>
 
             <div className="space-y-1.5">
               <Label>Valor real da fatura</Label>
               <MoneyInput valueCents={realAmountCents ?? payDialog?.view.postedCents ?? 0} onChangeCents={setRealAmountCents} />
               {payDialog && realAmountCents != null && realAmountCents !== payDialog.view.postedCents && (
-                <p className={cn('text-[12px] font-medium', realAmountCents > payDialog.view.postedCents ? 'text-red-600' : 'text-emerald-600')}>
-                  Diferença de {formatBRL(Math.abs(realAmountCents - payDialog.view.postedCents))} — vou lançar um "Ajuste de fatura" automático pra fechar certinho.
+                <p className={cn('text-[12px] font-medium', realAmountCents > payDialog.view.postedCents ? 'text-bad' : 'text-good')}>
+                  Diferença de {formatBRL(Math.abs(realAmountCents - payDialog.view.postedCents))}. Entra como "Ajuste de fatura".
                 </p>
               )}
             </div>

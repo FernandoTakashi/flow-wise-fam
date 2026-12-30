@@ -1,6 +1,6 @@
 import { dayOfMonthISO, invoiceDates, isoParts, recurrenceDueISO, resolveInvoiceRef } from '@/lib/dates';
 import type { Recurrence, Transaction } from '@/types';
-import type { CardNow, FinanceData, InvoicePhase, InvoiceRow, InvoiceView } from './types';
+import type { FinanceData, InvoicePhase, InvoiceRow, InvoiceView } from './types';
 
 /** Fixos de cartão cuja competência cai nesta fatura e que ainda não viraram lançamento. */
 export function projectedCardFixos(
@@ -94,16 +94,17 @@ export function computeInvoiceView(d: FinanceData, cardId: string, month: number
   };
 }
 
-/** O que mostrar de um cartão hoje, sem depender do mês escolhido na tela. */
-export function cardNow(d: FinanceData, cardId: string): CardNow {
+/**
+ * O que mostrar de um cartão hoje: a fatura do mês atual, mesmo já paga. A de um mês
+ * anterior só fica na frente enquanto ainda tiver o que pagar nela.
+ */
+export function cardNow(d: FinanceData, cardId: string): InvoiceView {
   const { y, m } = isoParts(d.today);
-  const views = [-2, -1, 0, 1, 2].map((o) => {
+  const [old, last, current] = [-2, -1, 0].map((o) => {
     const dt = new Date(y, m + o, 1);
     return computeInvoiceView(d, cardId, dt.getMonth(), dt.getFullYear());
   });
-  const open = views.find((v) => v.phase === 'open') ?? views[views.length - 1];
-  const toPay = views.find((v) => (v.phase === 'closed' || v.phase === 'late') && v.dueCents > 0) ?? null;
-  return { toPay, open, main: toPay ?? open };
+  return [old, last].find((v) => v.phase !== 'paid' && v.dueCents + v.projectedCents - v.postedCents > 0) ?? current;
 }
 
 /** Estorno/crédito no cartão vindo do banco (Open Finance) — abate o total da fatura. */

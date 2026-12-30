@@ -1,15 +1,12 @@
 import { Link } from 'react-router-dom';
+import { EmptyState } from '@/components/PageHeader';
+import { Button } from '@/components/ui/button';
 
-const NotFound = () => (
-  <div className="flex min-h-[60vh] items-center justify-center">
+export default function NotFound() {
+  return (
     <div className="text-center">
-      <h1 className="mb-2 text-4xl font-bold text-muted-foreground">404</h1>
-      <p className="mb-4 text-muted-foreground">Página não encontrada</p>
-      <Link to="/" className="font-medium text-primary underline-offset-4 hover:underline">
-        Voltar ao início
-      </Link>
+      <EmptyState title="Essa tela não existe" hint="O endereço pode ter mudado." />
+      <Button asChild><Link to="/">Voltar ao início</Link></Button>
     </div>
-  </div>
-);
-
-export default NotFound;
+  );
+}

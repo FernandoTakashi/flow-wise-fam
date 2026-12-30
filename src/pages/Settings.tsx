@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useFinance } from '@/contexts/FinanceContext';
 import { supabase } from '@/lib/supabase';
 import { mapAuthError } from '@/lib/authErrors';
@@ -15,14 +15,17 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { formatBRL, pctToBps, bpsToPct } from '@/lib/money';
+import { formatBRL } from '@/lib/money';
 import { MONTHS_PT } from '@/lib/dates';
 import type { Account, Category, CategoryKind } from '@/types';
 import { cn } from '@/lib/utils';
-import { Plus, Trash2, Pencil, Check, X, Lock, LockOpen, LogOut } from 'lucide-react';
+import { Plus, Trash2, Pencil, Check, X, LogOut } from 'lucide-react';
 
 const TABS = ['perfil', 'carteiras', 'contas', 'categorias', 'membros', 'períodos', 'integrações'] as const;
 type Tab = typeof TABS[number];
+const TAB_LABEL: Record<Tab, string> = {
+  perfil: 'Perfil', carteiras: 'Carteiras', contas: 'Contas', categorias: 'Categorias', membros: 'Membros', 'períodos': 'Períodos', 'integrações': 'Bancos e Telegram',
+};
 
 export default function Settings() {
   const [params, setParams] = useSearchParams();
@@ -30,27 +33,21 @@ export default function Settings() {
   const setTab = (t: string) => setParams({ tab: t }, { replace: true });
 
   return (
-    <div className="space-y-5">
-      <PageHeader title="Ajustes" subtitle="Perfil, carteiras, contas, categorias e membros" />
+    <div className="mx-auto lg:max-w-[720px]">
+      <PageHeader title="Ajustes" />
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="flex h-auto flex-wrap justify-start gap-1 self-start rounded-[12px] bg-[#F1E8E1] p-1">
+        <TabsList>
           {TABS.map((t) => (
-            <TabsTrigger
-              key={t}
-              value={t}
-              className="h-[34px] rounded-[9px] px-[15px] text-[13.5px] font-semibold capitalize text-[#5C4C45] data-[state=active]:bg-ink data-[state=active]:font-bold data-[state=active]:text-on-ink data-[state=active]:shadow-none"
-            >
-              {t}
-            </TabsTrigger>
+            <TabsTrigger key={t} value={t} ref={(el) => { if (t === tab && el?.parentElement) el.parentElement.scrollLeft = el.offsetLeft - 60; }}>{TAB_LABEL[t]}</TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="perfil" className="mt-4"><ProfileTab /></TabsContent>
-        <TabsContent value="carteiras" className="mt-4"><WalletsTab /></TabsContent>
-        <TabsContent value="contas" className="mt-4"><AccountsTab /></TabsContent>
-        <TabsContent value="categorias" className="mt-4"><CategoriesTab /></TabsContent>
-        <TabsContent value="membros" className="mt-4"><MembersTab /></TabsContent>
-        <TabsContent value="períodos" className="mt-4"><PeriodsTab /></TabsContent>
-        <TabsContent value="integrações" className="mt-4 space-y-4"><TelegramIntegration /><BankConnections /></TabsContent>
+        <TabsContent value="perfil"><ProfileTab /></TabsContent>
+        <TabsContent value="carteiras"><WalletsTab /></TabsContent>
+        <TabsContent value="contas"><AccountsTab /></TabsContent>
+        <TabsContent value="categorias"><CategoriesTab /></TabsContent>
+        <TabsContent value="membros"><MembersTab /></TabsContent>
+        <TabsContent value="períodos"><PeriodsTab /></TabsContent>
+        <TabsContent value="integrações" className="space-y-10"><BankConnections /><TelegramIntegration /></TabsContent>
       </Tabs>
     </div>
   );
@@ -58,17 +55,15 @@ export default function Settings() {
 
 // --- Perfil ---------------------------------------------------------------
 function ProfileTab() {
-  const { profile, settings, updateProfile, updateSettings } = useFinance();
+  const { profile, updateProfile } = useFinance();
   const { toast } = useToast();
   const [name, setName] = useState(profile?.name ?? '');
-  const [yieldPct, setYieldPct] = useState(bpsToPct(settings?.defaultYieldBps ?? 0));
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
     setBusy(true);
     try {
       await updateProfile({ name });
-      await updateSettings({ defaultYieldBps: pctToBps(yieldPct) });
       toast({ title: 'Salvo' });
     } catch (err) {
       toast({ title: 'Erro', description: (err as Error).message, variant: 'destructive' });
@@ -76,7 +71,7 @@ function ProfileTab() {
   };
 
   return (
-    <Card><CardContent className="space-y-4 p-4">
+    <Card><CardContent className="space-y-5">
       <div className="space-y-1.5">
         <Label>Nome</Label>
         <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -85,17 +80,11 @@ function ProfileTab() {
         <Label>E-mail</Label>
         <Input value={profile?.email ?? ''} disabled />
       </div>
-      <div className="space-y-1.5 border-t pt-4">
-        <Label htmlFor="yield-pct">Rendimento estimado dos investimentos (% ao mês)</Label>
-        <Input id="yield-pct" className="sm:max-w-[160px]" inputMode="decimal" value={String(yieldPct).replace('.', ',')}
-          onChange={(e) => setYieldPct(parseFloat(e.target.value.replace(',', '.')) || 0)} />
-        <p className="text-xs text-muted-foreground">Opcional. Só a Projeção usa, para estimar os próximos meses.</p>
-      </div>
       <Button onClick={save} disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</Button>
 
       <ChangePassword />
 
-      <div className="border-t pt-4">
+      <div className="pt-5">
         <Button variant="outline" className="w-full text-muted-foreground sm:w-auto"
           onClick={() => void supabase.auth.signOut()}>
           <LogOut className="mr-2 h-4 w-4" /> Sair da conta
@@ -126,8 +115,8 @@ function ChangePassword() {
   };
 
   return (
-    <div className="space-y-3 border-t pt-4">
-      <p className="text-xs font-semibold uppercase text-muted-foreground">Trocar senha</p>
+    <div className="space-y-3 pt-5">
+      <h2 className="text-[20px]">Trocar senha</h2>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label className="text-xs">Nova senha</Label>
@@ -159,9 +148,9 @@ function WalletsTab() {
   };
 
   return (
-    <div className="space-y-4">
-      <Card><CardHeader className="p-4 pb-2"><CardTitle className="text-base">Carteira atual</CardTitle></CardHeader>
-        <CardContent className="space-y-3 p-4 pt-2">
+    <div className="space-y-10">
+      <Card><CardHeader><CardTitle>Carteira atual</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
           <div className="flex gap-2">
             <Input value={rename} onChange={(e) => setRename(e.target.value)} placeholder={wallet?.name} />
             <Button variant="outline" disabled={busy || role !== 'owner' || !rename}
@@ -180,16 +169,16 @@ function WalletsTab() {
         </CardContent>
       </Card>
 
-      <Card><CardHeader className="p-4 pb-2"><CardTitle className="text-base">Suas carteiras</CardTitle></CardHeader>
-        <CardContent className="space-y-2 p-4 pt-2">
+      <Card><CardHeader><CardTitle>Suas carteiras</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
           {wallets.map((w) => (
             <button key={w.id} onClick={() => setWallet(w.id)}
-              className={`flex w-full items-center justify-between rounded-md border p-3 text-sm ${w.id === walletId ? 'border-primary bg-primary/5' : ''}`}>
-              <span className="font-medium">{w.name}</span>
+              className="flex min-h-[54px] w-full items-center justify-between border-b border-border text-left">
+              <span className="font-semibold">{w.name}</span>
               {w.id === walletId && <Badge>atual</Badge>}
             </button>
           ))}
-          <div className="flex gap-2 border-t pt-3">
+          <div className="flex gap-2 pt-2">
             <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nome da nova carteira" />
             <Button disabled={busy || !newName}
               onClick={() => run(async () => { await createWallet(newName); setNewName(''); }, 'Carteira criada')}>
@@ -223,14 +212,14 @@ function AccountsTab() {
   };
 
   return (
-    <div className="space-y-4">
-      <Card><CardHeader className="p-4 pb-2"><CardTitle className="text-base">Contas de dinheiro</CardTitle></CardHeader>
-        <CardContent className="space-y-2 p-4 pt-2">
+    <div className="space-y-10">
+      <Card><CardHeader><CardTitle>Contas de dinheiro</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
           {nonCard.map((a) => (
             <AccountRow key={a.id} account={a} balance={accountBalanceCents(a.id)}
               onSave={(patch) => updateAccount(a.id, patch)} onDelete={() => deleteAccount(a.id)} />
           ))}
-          <div className="grid grid-cols-1 gap-2 border-t pt-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-3">
             <Input placeholder="Nome" value={name} onChange={(e) => setName(e.target.value)} className="sm:col-span-2" />
             <Select value={kind} onValueChange={(v) => setKind(v as 'cash' | 'checking')}>
               <SelectTrigger><SelectValue /></SelectTrigger>
@@ -241,7 +230,7 @@ function AccountsTab() {
             </Select>
           </div>
           <Button onClick={add} disabled={busy || !name}><Plus className="mr-2 h-4 w-4" /> Adicionar conta</Button>
-          <p className="text-[11px] text-muted-foreground">Cartões de crédito são gerenciados na aba Cartões.</p>
+          <p className="text-[11px] text-muted-foreground">Tem cartão que não vem do banco? <Link to="/cartoes" className="font-semibold text-foreground underline underline-offset-4">Cuidar dos cartões</Link></p>
         </CardContent>
       </Card>
     </div>
@@ -264,24 +253,24 @@ function AccountRow({ account, balance, onSave, onDelete }: {
 
   if (edit) {
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-md border p-3">
-        <Input value={name} onChange={(e) => setName(e.target.value)} className="w-40" />
-        <Button size="icon" className="h-8 w-8" onClick={save}><Check className="h-4 w-4" /></Button>
-        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEdit(false)}><X className="h-4 w-4" /></Button>
+      <div className="flex items-center gap-2 border-b border-border pb-3">
+        <Input value={name} onChange={(e) => setName(e.target.value)} className="flex-1" />
+        <Button size="icon" onClick={save}><Check className="h-4 w-4" /></Button>
+        <Button size="icon" variant="ghost" onClick={() => setEdit(false)}><X className="h-4 w-4" /></Button>
       </div>
     );
   }
   return (
-    <div className="flex items-center justify-between rounded-md border p-3 text-sm">
+    <div className="flex min-h-[62px] items-center justify-between border-b border-border">
       <div>
-        <div className="font-medium">{account.name} <span className="text-[11px] font-normal text-muted-foreground">· {account.kind === 'cash' ? 'dinheiro' : 'conta corrente'}</span></div>
-        <div className="text-[11px] text-muted-foreground">saldo atual {formatBRL(balance)}</div>
+        <div className="font-semibold">{account.name}</div>
+        <div className="text-[11px] text-muted-foreground">{account.kind === 'cash' ? 'Dinheiro' : 'Conta corrente'}, {formatBRL(balance)}</div>
       </div>
       <div className="flex gap-1">
-        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setEdit(true)}><Pencil className="h-3.5 w-3.5" /></Button>
+        <Button size="icon" variant="ghost" onClick={() => setEdit(true)}><Pencil className="h-[18px] w-[18px]" /></Button>
         <ConfirmDialog title="Excluir conta?" description="Só funciona se não houver lançamentos nela."
           confirmLabel="Excluir" onConfirm={onDelete}
-          trigger={<Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>} />
+          trigger={<Button size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive"><Trash2 className="h-[18px] w-[18px]" /></Button>} />
       </div>
     </div>
   );
@@ -305,10 +294,10 @@ function CategoriesTab() {
   ];
 
   return (
-    <Card><CardContent className="space-y-4 p-4">
+    <Card><CardContent className="space-y-5">
       {groups.map((g) => (
         <div key={g.key}>
-          <p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">{g.label}</p>
+          <h2 className="mb-3 text-[20px]">{g.label}</h2>
           <div className="flex flex-wrap gap-2">
             {categories.filter((c) => c.kind === g.key && !c.archived).map((c) => (
               <CategoryChip key={c.id} category={c}
@@ -321,16 +310,16 @@ function CategoriesTab() {
           </div>
         </div>
       ))}
-      <div className="flex gap-2 border-t pt-4">
+      <div className="flex gap-2 pt-5">
         <Input placeholder="Nova categoria" value={name} onChange={(e) => setName(e.target.value)} />
         <Select value={kind} onValueChange={(v) => setKind(v as CategoryKind)}>
-          <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-[118px] shrink-0"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="expense">Saída</SelectItem>
             <SelectItem value="income">Entrada</SelectItem>
           </SelectContent>
         </Select>
-        <Button onClick={add} disabled={!name}><Plus className="h-4 w-4" /></Button>
+        <Button size="icon" className="h-12 w-12 shrink-0" aria-label="Criar categoria" onClick={add} disabled={!name}><Plus className="h-5 w-5" /></Button>
       </div>
     </CardContent></Card>
   );
@@ -345,23 +334,23 @@ function CategoryChip({ category, onRename, onDelete }: {
 
   if (edit) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-1">
-        <input value={name} onChange={(e) => setName(e.target.value)} className="w-24 bg-transparent text-xs outline-none" autoFocus />
-        <button onClick={async () => { try { await onRename(name); setEdit(false); } catch (e) { toast({ title: 'Erro', description: (e as Error).message, variant: 'destructive' }); } }}>
-          <Check className="h-3 w-3 text-emerald-600" />
+      <span className="inline-flex h-11 items-center gap-1 rounded-full bg-muted pl-4 pr-1">
+        <input value={name} onChange={(e) => setName(e.target.value)} className="w-28 bg-transparent text-[16px] outline-none" autoFocus />
+        <button aria-label="Salvar" className="flex h-11 w-9 items-center justify-center" onClick={async () => { try { await onRename(name); setEdit(false); } catch (e) { toast({ title: 'Erro', description: (e as Error).message, variant: 'destructive' }); } }}>
+          <Check className="h-[18px] w-[18px] text-good" />
         </button>
-        <button onClick={() => { setName(category.name); setEdit(false); }}><X className="h-3 w-3" /></button>
+        <button aria-label="Cancelar" className="flex h-11 w-9 items-center justify-center" onClick={() => { setName(category.name); setEdit(false); }}><X className="h-[18px] w-[18px]" /></button>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-1 text-xs">
+    <span className="inline-flex h-11 items-center rounded-full bg-muted pl-4 pr-1.5 font-medium">
       {category.name}
-      <button onClick={() => setEdit(true)} className="text-muted-foreground hover:text-foreground"><Pencil className="h-3 w-3" /></button>
+      <button aria-label={`Renomear ${category.name}`} onClick={() => setEdit(true)} className="ml-1 flex h-11 w-8 items-center justify-center text-muted-foreground hover:text-foreground"><Pencil className="h-4 w-4" /></button>
       <ConfirmDialog title={`Excluir "${category.name}"?`}
         description="Se houver lançamentos usando ela, será apenas arquivada."
         confirmLabel="Excluir" onConfirm={onDelete}
-        trigger={<button className="text-muted-foreground hover:text-destructive"><Trash2 className="h-3 w-3" /></button>} />
+        trigger={<button aria-label={`Excluir ${category.name}`} className="flex h-11 w-8 items-center justify-center text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>} />
     </span>
   );
 }
@@ -385,18 +374,18 @@ function MembersTab() {
     .split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
 
   return (
-    <Card className="max-w-xl">
-      <CardHeader className="p-[22px] pb-3">
-        <CardTitle className="font-display text-[15.5px] font-bold">Membros</CardTitle>
+    <Card>
+      <CardHeader>
+        <CardTitle>Membros</CardTitle>
         <p className="text-[12px] text-muted-foreground">Quem participa de {wallet?.name ?? 'esta carteira'}</p>
       </CardHeader>
-      <CardContent className="p-0">
+      <CardContent>
         {members.map((m) => (
-          <div key={m.userId} className="flex items-center justify-between gap-3 border-t border-[#F1E8E1] px-[22px] py-[13px]">
+          <div key={m.userId} className="flex items-center justify-between gap-3 border-b border-border py-[13px]">
             <div className="flex min-w-0 items-center gap-3">
               <div className={cn(
                 'flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full text-[13px] font-bold',
-                m.role === 'owner' ? 'bg-ink text-[#E4B8A9]' : 'bg-primary text-white',
+                m.role === 'owner' ? 'bg-ink text-white' : 'bg-muted',
               )}>
                 {initials(m.profile?.name)}
               </div>
@@ -408,25 +397,24 @@ function MembersTab() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <span className="rounded-full bg-[#F3EBE5] px-2 py-0.5 text-[11.5px] font-bold uppercase text-[#7E6E66]">
+              <span className="text-[15px] text-muted-foreground">
                 {m.role === 'owner' ? 'Dono' : 'Membro'}
               </span>
               {role === 'owner' && m.userId !== userId && (
                 <ConfirmDialog title="Remover membro?" confirmLabel="Remover"
                   onConfirm={() => removeMember(m.userId)}
-                  trigger={<Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>} />
+                  trigger={<Button size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive"><Trash2 className="h-[18px] w-[18px]" /></Button>} />
               )}
             </div>
           </div>
         ))}
         {role === 'owner' && (
-          <div className="border-t border-[#F1E8E1] px-[22px] py-4">
+          <div className="pt-5">
             <div className="flex gap-2">
               <Input type="email" placeholder="e-mail de quem já tem conta" value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="h-[38px] rounded-[10px] border-[#EAE1DA] bg-[#FDFAF8]" />
+                onChange={(e) => setEmail(e.target.value)} />
               <Button onClick={invite} disabled={busy || !email}
-                className="h-[38px] shrink-0 bg-ink text-on-ink hover:bg-ink-2">Convidar</Button>
+                className="shrink-0">Convidar</Button>
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">A pessoa precisa ter criado uma conta no app antes.</p>
           </div>
@@ -446,7 +434,6 @@ function PeriodsTab() {
   const now = new Date(today + 'T00:00:00');
   const curMonth = now.getMonth();
   const curYear = now.getFullYear();
-  const curLocked = periodLocks.some((l) => l.refMonth === curMonth + 1 && l.refYear === curYear);
 
   const months: { month: number; year: number }[] = [];
   for (let i = 0; i < 14; i += 1) {
@@ -466,62 +453,29 @@ function PeriodsTab() {
   };
 
   return (
-    <div className="max-w-xl space-y-3 rounded-[18px] bg-ink p-[22px] text-on-ink">
-      <h3 className="font-display text-[15.5px] font-bold capitalize text-on-ink">
-        Períodos · {MONTHS_PT[curMonth]} {curYear}
-      </h3>
-      <p className="text-[12.5px] leading-[1.45] text-[#BCA79C]">
-        Fechar um mês trava (somente leitura) todo lançamento com <strong className="text-on-ink">competência</strong> nele —
-        criar, editar ou excluir passa a exigir reabrir o mês. Serve para congelar um período já conferido com o extrato.
+    <div>
+      <h2 className="text-[20px]">Fechar meses</h2>
+      <p className="mt-1 text-muted-foreground">
+        Mês fechado não muda mais: serve para congelar o que você já conferiu com o banco. Dá para reabrir quando quiser.
       </p>
-      {role !== 'owner' && <p className="text-[12px] text-[#F2C98A]">Só o dono da carteira pode fechar ou reabrir meses.</p>}
-
-      {role === 'owner' && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Button
-            className="h-[38px] bg-primary text-white hover:bg-primary-dark"
-            disabled={busy === `${curYear}-${curMonth}`}
-            onClick={() => toggle(curMonth, curYear, curLocked)}
-          >
-            {curLocked
-              ? <><LockOpen className="mr-1.5 h-4 w-4" /> Reabrir {MONTHS_PT[curMonth]}</>
-              : <><Lock className="mr-1.5 h-4 w-4" /> Fechar {MONTHS_PT[curMonth]}</>}
-          </Button>
-          <Button
-            variant="outline"
-            className="h-[38px] border-[#4A3A33] bg-transparent text-[#E4D8D1] hover:bg-ink-2 hover:text-on-ink"
-            onClick={() => setShowAll((v) => !v)}
-          >
-            {showAll ? 'Ocultar meses' : 'Ver meses fechados'}
-          </Button>
-        </div>
-      )}
-
-      {showAll && (
-        <div className="divide-y divide-ink-border rounded-[12px] border border-ink-border">
-          {months.map(({ month, year }) => {
-            const locked = periodLocks.some((l) => l.refMonth === month + 1 && l.refYear === year);
-            const key = `${year}-${month}`;
-            return (
-              <div key={key} className="flex items-center justify-between p-3 text-[13px]">
-                <span className="font-medium capitalize text-on-ink">{MONTHS_PT[month]} {year}</span>
-                <div className="flex items-center gap-2">
-                  {locked && (
-                    <span className="rounded-full border border-[#4A3A33] px-2 py-0.5 text-[10.5px] font-bold uppercase text-[#F2C98A]">fechado</span>
-                  )}
-                  {role === 'owner' && (
-                    <Button size="sm" variant="ghost" className="h-8 text-[#E4D8D1] hover:bg-ink-2 hover:text-on-ink"
-                      disabled={busy === key} onClick={() => toggle(month, year, locked)}>
-                      {locked ? <><LockOpen className="mr-1 h-3.5 w-3.5" /> Reabrir</> : <><Lock className="mr-1 h-3.5 w-3.5" /> Fechar</>}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {role !== 'owner' && <p className="mt-2 font-semibold">Só o dono da carteira pode fechar ou reabrir.</p>}
+      <ul className="mt-3">
+        {(showAll ? months : months.slice(0, 4)).map(({ month, year }) => {
+          const locked = periodLocks.some((l) => l.refMonth === month + 1 && l.refYear === year);
+          const key = `${year}-${month}`;
+          return (
+            <li key={key} className="flex min-h-[62px] items-center justify-between border-b border-border">
+              <span><span className="font-semibold">{MONTHS_PT[month]}</span> <span className="text-muted-foreground">{year}{locked && ', fechado'}</span></span>
+              {role === 'owner' && (
+                <Button size="sm" variant={locked ? 'secondary' : 'default'} disabled={busy === key} onClick={() => toggle(month, year, locked)}>
+                  {locked ? 'Reabrir' : 'Fechar'}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {!showAll && <Button variant="secondary" size="sm" className="mt-4" onClick={() => setShowAll(true)}>Ver mais meses</Button>}
     </div>
   );
 }
-

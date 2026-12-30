@@ -14,16 +14,9 @@ export const toCents = (value: number | string): number => {
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 };
 
-/** Centavos → reais (para inputs numéricos). */
-export const fromCents = (cents: number): number => (cents || 0) / 100;
-
 /** Centavos → "R$ 1.234,56". */
 export const formatBRL = (cents: number): string =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format((cents || 0) / 100);
-
-/** Centavos → "1.234,56" (sem símbolo), para campos editáveis. */
-export const centsToInput = (cents: number): string =>
-  cents === 0 ? '' : (cents / 100).toFixed(2);
 
 /**
  * Divide um total em `n` parcelas inteiras; a última absorve o resto,
@@ -50,16 +43,3 @@ export const equalSplitCents = (totalCents: number, n: number): number[] => {
   const remainder = totalCents - base * n;
   return Array.from({ length: n }, (_, i) => base + (i < remainder ? 1 : 0));
 };
-
-/** pontos-base → percentual (50 → 0.5). */
-export const bpsToPct = (bps: number): number => (bps || 0) / 100;
-
-/** percentual (número ou string "0,5") → pontos-base (0.5 → 50). */
-export const pctToBps = (pct: number | string): number => {
-  const n = typeof pct === 'string' ? parseFloat(pct.replace(',', '.')) : pct;
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
-};
-
-/** "0,50%" a partir de pontos-base. */
-export const formatPct = (bps: number, digits = 2): string =>
-  `${bpsToPct(bps).toFixed(digits).replace('.', ',')}%`;

@@ -1,90 +1,73 @@
+// O que está guardado, lido direto dos bancos conectados.
 import { useMemo } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { investMoves, investmentRate, investmentTitle } from '@/core';
-import { PageHeader, EmptyState } from '@/components/PageHeader';
+import { BigMoney } from '@/components/BigMoney';
+import { EmptyState, PageHeader, PageLoading } from '@/components/PageHeader';
+import { H2 } from '@/components/Row';
+import { formatDayMonthShort, formatFullDate, MONTHS_PT, spDateISO } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
-import { formatDayMonth, formatFullDate, MONTHS_PT, spDateISO } from '@/lib/dates';
-import type { Investment } from '@/types';
 import { cn } from '@/lib/utils';
-import { ArrowDownLeft, ArrowUpRight, PiggyBank } from 'lucide-react';
-
-const POS = 'text-[#1F7A52]';
-const NEG = 'text-[#C8452F]';
+import type { Investment } from '@/types';
 
 export default function Investments() {
-  const {
-    loading, investments, transactions, selectedMonth, accountName, memberName, totalInvestedCents, budgetSummary,
-  } = useFinance();
-  const { month, year } = selectedMonth;
-  const mes = MONTHS_PT[month].toLowerCase();
-
-  const moves = useMemo(() => investMoves({ transactions }, month, year), [transactions, month, year]);
-
-  if (loading) return <div className="h-64 animate-pulse rounded-[18px] bg-muted" />;
+  const { loading, today, investments, transactions, accountName, memberName, totalInvestedCents, budgetSummary } = useFinance();
+  // os últimos meses juntos: o saldo é de hoje, então não depende do mês escolhido
+  const months = useMemo(() => {
+    const [y, m] = today.split('-').map(Number);
+    return Array.from({ length: 6 }, (_, i) => new Date(y, m - 1 - i, 1))
+      .map((d) => ({ month: d.getMonth(), year: d.getFullYear(), moves: investMoves({ transactions }, d.getMonth(), d.getFullYear()) }))
+      .filter((x) => x.moves.length > 0);
+  }, [transactions, today]);
+  if (loading) return <PageLoading />;
 
   // rendimento só do que o banco informou quanto foi aplicado
   const known = investments.filter((i) => i.appliedCents != null);
   const gain = known.reduce((s, i) => s + i.balanceCents - i.appliedCents!, 0);
-  const { investedThisMonthCents: saved, poupancaTargetCents: target } = budgetSummary(month, year);
   const refreshedAt = investments.map((i) => i.refreshedAt).sort()[0];
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Investimentos"
-        subtitle={`Direto dos bancos conectados${refreshedAt ? ` · lido em ${formatFullDate(spDateISO(new Date(refreshedAt)))}` : ''}`}
-      />
+    <div className="mx-auto lg:max-w-[720px]">
+      <PageHeader title="Investimentos" />
+      <p className="font-semibold">Guardado hoje</p>
+      <BigMoney cents={totalInvestedCents()} />
+      <p className="mt-1 text-[15px] text-muted-foreground">
+        {known.length > 0 && <><span className={cn('font-semibold', gain >= 0 ? 'text-good' : 'text-bad')}>{gain >= 0 ? 'Rendeu' : 'Caiu'} {formatBRL(Math.abs(gain))}</span> até agora. </>}
+        {refreshedAt && `Lido do banco em ${formatFullDate(spDateISO(new Date(refreshedAt)))}.`}
+      </p>
 
-      <div className="grid gap-3.5 md:grid-cols-3">
-        <Tile dark label="Saldo hoje" value={formatBRL(totalInvestedCents())}
-          hint={investments.length === 0 ? 'nenhuma aplicação ativa'
-            : investments.length === 1 ? '1 aplicação ativa' : `${investments.length} aplicações ativas`} />
-        <Tile label="Rendeu até agora" value={known.length > 0 ? formatBRL(gain) : '—'}
-          valueClass={known.length > 0 ? (gain >= 0 ? POS : NEG) : undefined}
-          hint={known.length > 0 ? 'saldo menos o valor aplicado'
-            : investments.length > 0 ? 'o banco não informou o valor aplicado' : 'nada aplicado agora'} />
-        <Tile label={`Guardado em ${mes}`} value={formatBRL(saved)} valueClass={saved < 0 ? NEG : undefined}
-          hint={target > 0 ? `meta de 20%: ${formatBRL(target)}` : 'aplicado menos resgatado'} />
-      </div>
-
-      {investments.length === 0 ? (
-        <EmptyState icon={<PiggyBank className="h-10 w-10" />} title="Nenhuma aplicação ativa"
-          hint="Quando houver saldo aplicado em um banco conectado, ele aparece aqui sozinho." />
-      ) : (
-        <section className="overflow-hidden rounded-[18px] border border-border bg-card">
-          <h2 className="border-b border-border px-5 py-3.5 font-display text-[15.5px] font-bold text-foreground">Aplicações</h2>
-          <ul className="divide-y divide-border">
-            {investments.map((i) => <InvestmentRow key={i.id} i={i} owner={i.memberId ? memberName(i.memberId).split(' ')[0] : null} />)}
-          </ul>
+      {investments.length === 0 ? <EmptyState title="Nada aplicado agora" hint="Quando houver saldo aplicado num banco conectado, aparece aqui sozinho." /> : (
+        <section>
+          <H2>Aplicações</H2>
+          <ul>{investments.map((i) => <InvestmentRow key={i.id} i={i} owner={i.memberId ? memberName(i.memberId).split(' ')[0] : null} />)}</ul>
         </section>
       )}
 
-      <section className="overflow-hidden rounded-[18px] border border-border bg-card">
-        <h2 className="border-b border-border px-5 py-3.5 font-display text-[15.5px] font-bold text-foreground">
-          Aplicações e resgates de {mes}
-        </h2>
-        {moves.length === 0 ? (
-          <p className="px-5 py-5 text-[13px] text-muted-foreground">Nada aplicado nem resgatado nesse mês.</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {moves.map((t) => (
-              <li key={t.id} className="flex items-center gap-3 px-5 py-3">
-                {t.transferCredit
-                  ? <ArrowDownLeft className={cn('h-4 w-4 shrink-0', NEG)} aria-hidden />
-                  : <ArrowUpRight className={cn('h-4 w-4 shrink-0', POS)} aria-hidden />}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13.5px] font-semibold text-foreground">{t.description}</p>
-                  <p className="truncate text-[12px] text-muted-foreground">{formatDayMonth(t.date)} · {accountName(t.accountId)}</p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-[13.5px] font-bold tabular-nums text-foreground">{formatBRL(t.amountCents)}</p>
-                  <p className={cn('text-[12px]', t.transferCredit ? NEG : POS)}>{t.transferCredit ? 'resgatado' : 'aplicado'}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {months.map(({ month, year, moves }) => {
+        const { investedThisMonthCents: saved, poupancaTargetCents: target } = budgetSummary(month, year);
+        return (
+          <section key={`${year}-${month}`}>
+            <H2 aside={`${saved < 0 ? 'saiu' : 'guardou'} ${formatBRL(Math.abs(saved))}`}>{MONTHS_PT[month]}</H2>
+            {target > 0 && saved >= 0 && (
+              <div className="mb-1 mt-2">
+                <div className="h-2 overflow-hidden rounded bg-muted"><div className="grow h-full rounded bg-good" style={{ width: `${Math.min(100, (saved / target) * 100)}%` }} /></div>
+                <p className="mt-1.5 text-[14px] text-muted-foreground">Meta de 20% da renda: {formatBRL(target)}</p>
+              </div>
+            )}
+            <ul>
+              {moves.map((t) => (
+                <li key={t.id} className="flex justify-between gap-4 border-b border-border py-3">
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold">{t.description}</span>
+                    <span className="block truncate text-[14px] text-muted-foreground">{formatDayMonthShort(t.date)}, {accountName(t.accountId)}, {t.transferCredit ? 'resgatado' : 'aplicado'}</span>
+                  </span>
+                  <span className={cn('shrink-0 font-semibold', !t.transferCredit && 'text-good')}>{t.transferCredit ? '' : '+ '}{formatBRL(t.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -92,36 +75,18 @@ export default function Investments() {
 function InvestmentRow({ i, owner }: { i: Investment; owner: string | null }) {
   const gain = i.appliedCents == null ? null : i.balanceCents - i.appliedCents;
   const details = [
-    owner && `De ${owner}`,
-    investmentRate(i),
-    i.purchaseDate && `desde ${formatFullDate(i.purchaseDate)}`,
-    i.dueDate && `vence em ${formatFullDate(i.dueDate)}`,
-  ].filter(Boolean);
+    owner && `de ${owner}`, investmentRate(i), i.purchaseDate && `desde ${formatFullDate(i.purchaseDate)}`, i.dueDate && `vence ${formatFullDate(i.dueDate)}`,
+  ].filter(Boolean).join(', ');
   return (
-    <li className="flex items-start justify-between gap-4 px-5 py-3.5">
-      <div className="min-w-0">
-        <p className="text-[14px] font-semibold leading-snug text-foreground">{investmentTitle(i.name)}</p>
-        <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">{details.join(' · ')}</p>
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-[15px] font-bold tabular-nums text-foreground">{formatBRL(i.balanceCents)}</p>
-        {i.appliedCents != null && gain != null && (
-          <>
-            <p className="text-[12px] tabular-nums text-muted-foreground">aplicado {formatBRL(i.appliedCents)}</p>
-            <p className={cn('text-[12px] tabular-nums', gain >= 0 ? POS : NEG)}>{gain >= 0 ? 'rendeu' : 'caiu'} {formatBRL(Math.abs(gain))}</p>
-          </>
-        )}
-      </div>
+    <li className="flex justify-between gap-4 border-b border-border py-3">
+      <span className="min-w-0">
+        <span className="block font-semibold">{investmentTitle(i.name)}</span>
+        <span className="block text-[14px] text-muted-foreground first-letter:uppercase">{details}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className="block font-semibold">{formatBRL(i.balanceCents)}</span>
+        {gain != null && <span className={cn('block text-[14px]', gain >= 0 ? 'text-good' : 'text-bad')}>{gain >= 0 ? 'rendeu' : 'caiu'} {formatBRL(Math.abs(gain))}</span>}
+      </span>
     </li>
-  );
-}
-
-function Tile({ label, value, hint, valueClass, dark }: { label: string; value: string; hint?: string; valueClass?: string; dark?: boolean }) {
-  return (
-    <div className={cn('rounded-2xl border px-[18px] py-4', dark ? 'border-ink bg-ink' : 'border-border bg-card')}>
-      <p className={cn('text-[11.5px] font-semibold', dark ? 'text-[#9C8A80]' : 'text-[#7E6E66]')}>{label}</p>
-      <p className={cn('text-[22px] font-bold tabular-nums', dark ? 'text-on-ink' : 'text-foreground', valueClass)}>{value}</p>
-      {hint && <p className={cn('text-[12px]', dark ? 'text-[#9C8A80]' : 'text-muted-foreground')}>{hint}</p>}
-    </div>
   );
 }

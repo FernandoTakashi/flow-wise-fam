@@ -1,63 +1,56 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useFinance } from '@/contexts/FinanceContext';
+import { MONTHS_PT } from '@/lib/dates';
 
-// O título da página vive no header do shell (Layout). As páginas continuam
-// declarando <PageHeader title subtitle action />; o subtítulo (dinâmico) sobe
-// via contexto, o título vem de ROUTE_TITLES no Layout, e a `action` continua
-// renderizada aqui (à direita) até cada página ganhar sua própria toolbar.
-
-interface PageHeaderState { subtitle: string | null; extra: ReactNode }
-const PageHeaderContext = createContext<{
-  state: PageHeaderState;
-  set: (s: Partial<PageHeaderState>) => void;
-}>({ state: { subtitle: null, extra: null }, set: () => {} });
-
-export function PageHeaderProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<PageHeaderState>({ subtitle: null, extra: null });
+/** Topo das telas que abrem pelo botão do canto. `month` mostra a troca de mês. */
+export function PageHeader({ title, subtitle, action, month }: {
+  title: string; subtitle?: string; action?: ReactNode; month?: boolean;
+}) {
+  const navigate = useNavigate();
+  const back = () => { if (window.history.state?.idx > 0) navigate(-1); else navigate('/'); };
   return (
-    <PageHeaderContext.Provider value={{ state, set: (p) => setState((s) => ({ ...s, ...p })) }}>
-      {children}
-    </PageHeaderContext.Provider>
-  );
-}
-
-export function usePageHeader() {
-  return useContext(PageHeaderContext).state;
-}
-
-export function PageHeader({
-  title, subtitle, action, extra,
-}: { title: string; subtitle?: string; action?: ReactNode; extra?: ReactNode }) {
-  const { set } = useContext(PageHeaderContext);
-
-  useEffect(() => {
-    set({ subtitle: subtitle ?? null, extra: extra ?? null });
-    return () => set({ subtitle: null, extra: null });
-  }, [subtitle, extra, set]);
-
-  return (
-    <>
-      {/* Mobile: título ainda no conteúdo (o passo 8 mexe no mobile) */}
-      <div className="mb-1 flex flex-col gap-3 md:hidden">
-        <div className="flex items-center gap-3">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-          {extra}
-        </div>
-        {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-        {action && <div className="flex shrink-0 gap-2">{action}</div>}
+    <div className="mb-6 mt-3">
+      <div className="flex items-center gap-1">
+        <button type="button" onClick={back} aria-label="Voltar" className="-ml-3 flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted">
+          <ChevronLeft className="h-6 w-6" />
+        </button>
+        <h1 className="min-w-0 flex-1 text-[30px] leading-tight lg:text-[34px]">{title}</h1>
+        {action}
       </div>
-
-      {/* Desktop: só a ação, alinhada à direita */}
-      {action && <div className="mb-5 hidden shrink-0 justify-end gap-2 md:flex">{action}</div>}
-    </>
-  );
-}
-
-export function EmptyState({ icon, title, hint }: { icon: ReactNode; title: string; hint?: string }) {
-  return (
-    <div className="flex flex-col items-center gap-2 rounded-[14px] border border-dashed border-border bg-muted/10 py-12 text-center">
-      <div className="text-muted-foreground">{icon}</div>
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      {hint && <p className="max-w-xs text-xs text-muted-foreground">{hint}</p>}
+      {subtitle && <p className="mt-1 text-[15px] text-muted-foreground">{subtitle}</p>}
+      {month && <MonthSwitch />}
     </div>
   );
 }
+
+function MonthSwitch() {
+  const { selectedMonth, setSelectedMonth } = useFinance();
+  const { month, year } = selectedMonth;
+  const shift = (dir: -1 | 1) => {
+    const d = new Date(year, month + dir, 1);
+    setSelectedMonth({ month: d.getMonth(), year: d.getFullYear() });
+  };
+  const arrow = 'flex h-11 w-11 items-center justify-center rounded-full bg-muted transition-transform active:scale-95';
+  return (
+    <div className="mt-3 flex items-center gap-2">
+      <button type="button" onClick={() => shift(-1)} aria-label="Mês anterior" className={arrow}><ChevronLeft className="h-5 w-5" /></button>
+      <span className="min-w-[152px] text-center font-semibold" aria-live="polite">
+        {MONTHS_PT[month]} <span className="font-medium text-muted-foreground">{year}</span>
+      </span>
+      <button type="button" onClick={() => shift(1)} aria-label="Próximo mês" className={arrow}><ChevronRight className="h-5 w-5" /></button>
+    </div>
+  );
+}
+
+export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="py-12 text-center">
+      <p className="font-display text-[20px] font-bold tracking-[-0.02em]">{title}</p>
+      {hint && <p className="mx-auto mt-1 max-w-[34ch] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+export const PageLoading = () => <div className="mt-6 h-64 animate-pulse rounded-[20px] bg-muted" />;

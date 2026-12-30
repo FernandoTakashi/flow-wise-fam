@@ -145,16 +145,13 @@ export function BankConnections() {
   const hasCutoff = !!state?.accounts.some((a) => a.account_id && a.import_from);
 
   return (
-    <Card className="max-w-xl">
-      <CardHeader className="p-[22px] pb-3">
+    <Card>
+      <CardHeader>
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-[9px] bg-[#E7F2F1] text-accent">
-              <Landmark className="h-5 w-5" />
-            </span>
             <div>
-              <CardTitle className="font-display text-[15.5px] font-bold">Bancos (Open Finance)</CardTitle>
-              <p className="text-[12px] text-muted-foreground">Lançamentos e saldos direto do banco, via Pluggy Passport</p>
+              <CardTitle>Bancos</CardTitle>
+              <p className="text-[14px] text-muted-foreground">Saldos e lançamentos chegam pelo Pluggy Passport</p>
             </div>
           </div>
           {state && state.connections.length > 0 && (
@@ -165,9 +162,9 @@ export function BankConnections() {
           )}
         </div>
       </CardHeader>
-      <CardContent className="space-y-4 p-[22px] pt-0 text-sm">
+      <CardContent className="space-y-4">
         {loadError ? (
-          <div className="rounded-[12px] border border-[#F2C98A] bg-[#F3EBE5] p-3 text-[12px] text-[#5C4C45]">
+          <div className="rounded-[16px] bg-muted p-4">
             Não deu pra carregar as conexões: {loadError}
           </div>
         ) : !state ? (
@@ -181,27 +178,27 @@ export function BankConnections() {
               const days = c.consent_expires_at ? daysUntil(c.consent_expires_at) : null;
               const canManage = isOwner || c.created_by === userId;
               return (
-                <div key={c.id} className="space-y-2 rounded-[12px] border border-[#EAE1DA] p-3">
+                <div key={c.id} className="space-y-3 rounded-[20px] bg-muted p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="truncate text-[13.5px] font-semibold">{label}</div>
-                      <div className="text-[11.5px] text-muted-foreground">
-                        {c.created_by ? `De ${c.created_by === userId ? 'você' : memberName(c.created_by).split(' ')[0]} · ` : ''}
+                      <div className="truncate text-[15px] font-semibold">{label}</div>
+                      <div className="text-[14px] text-muted-foreground">
+                        {c.created_by ? `De ${c.created_by === userId ? 'você' : memberName(c.created_by).split(' ')[0]}, ` : ''}
                         {c.last_synced_at ? `banco sincronizado em ${fmtDateTime(c.last_synced_at)}` : 'ainda não sincronizado'}
                       </div>
                     </div>
                     <Badge variant="outline" className={cn(
                       'shrink-0',
-                      st.tone === 'ok' && 'border-[#DCEDE7] bg-[#F4F9F7] text-[#1F6B67]',
-                      st.tone === 'warn' && 'border-[#F2C98A] bg-[#FBF3E6] text-[#8A5A12]',
-                      st.tone === 'bad' && 'border-destructive/40 bg-destructive/10 text-destructive',
+                      st.tone === 'ok' && 'bg-good/10 text-good',
+                      st.tone === 'warn' && 'bg-bad/10 text-bad',
+                      st.tone === 'bad' && 'bg-bad/10 text-bad',
                     )}>{st.label}</Badge>
                   </div>
 
                   {c.consent_expires_at && (
-                    <p className={cn('text-[11.5px]', days != null && days <= 30 ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
+                    <p className={cn('text-[14px]', days != null && days <= 30 ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
                       Autorização vale até {formatFullDate(c.consent_expires_at.slice(0, 10))}
-                      {days != null && days <= 30 && ` — renove no Pluggy Passport (faltam ${Math.max(0, days)} dias)`}
+                      {days != null && days <= 30 && `: renove no Pluggy Passport (faltam ${Math.max(0, days)} dias)`}
                     </p>
                   )}
 
@@ -220,7 +217,7 @@ export function BankConnections() {
                           accountId === 'new' ? 'Conta criada e ligada ao banco' : undefined, true)}
                         onAlign={() => post({ action: 'alignBalance', bankAccountId: ba.id }, 'Saldo igualado ao do banco', true)}
                         onCutoff={(importFrom, deleteManual) => post({ action: 'setCutoff', bankAccountId: ba.id, importFrom, deleteManual },
-                          'Conta passa a vir do banco — clique em "Importar do banco"', true)}
+                          'Conta passa a vir do banco: toque em "Importar do banco"', true)}
                       />
                     ))}
                   </div>
@@ -229,7 +226,7 @@ export function BankConnections() {
                     <ConfirmDialog
                       trigger={(
                         <button type="button" disabled={busy}
-                          className="text-[12px] font-semibold text-[#7E6E66] hover:text-foreground">
+                          className="text-[14px] font-semibold text-muted-foreground hover:text-foreground">
                           Remover conexão
                         </button>
                       )}
@@ -247,18 +244,18 @@ export function BankConnections() {
 
             {canConnect && (
               <div className="space-y-2">
-                <p className="text-[11.5px] font-bold uppercase tracking-wide text-[#7E6E66]">Conectar um banco seu</p>
+                <p className="font-semibold">Conectar um banco seu</p>
                 <div className="flex gap-2">
                   <Input value={itemId} onChange={(e) => setItemId(e.target.value)} placeholder="ID do item (xxxxxxxx-xxxx-…)"
-                    className="h-[38px] rounded-[10px] font-mono text-[12.5px]" />
-                  <Button className="h-[38px] shrink-0" disabled={busy || !itemId.trim()} onClick={connect}>
+                    />
+                  <Button className="shrink-0" disabled={busy || !itemId.trim()} onClick={connect}>
                     <Plus className="mr-1.5 h-4 w-4" /> Conectar
                   </Button>
                 </div>
-                <p className="text-[11.5px] text-[#7E6E66]">
-                  Em <a href="https://passport.pluggy.ai/connections" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">passport.pluggy.ai</a>,
+                <p className="text-[14px] text-muted-foreground">
+                  Em <a href="https://passport.pluggy.ai/connections" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">passport.pluggy.ai</a>,
                   conecte o banco na Carteira. Depois, em{' '}
-                  <a href="https://passport.pluggy.ai/acesso-api" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">Acesso via API</a>,
+                  <a href="https://passport.pluggy.ai/acesso-api" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">Acesso via API</a>,
                   espere aparecer “Disponível na API” e copie o itemId que fica abaixo do banco.
                 </p>
               </div>
@@ -289,15 +286,15 @@ function CredentialsPanel({ state, isOwner, busy, post }: {
   };
 
   return (
-    <div className="space-y-2 rounded-[12px] bg-[#FDFAF8] p-3">
+    <div className="space-y-3 rounded-[20px] bg-muted p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
-          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#7E6E66]" />
-          <div className="min-w-0 text-[12.5px]">
+          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+          <div className="min-w-0 text-[14px]">
             <div className="font-semibold">Sua credencial da Pluggy</div>
-            <div className="text-[11.5px] text-muted-foreground">
+            <div className="text-[14px] text-muted-foreground">
               {state.myCredentials
-                ? `Cadastrada · Client ID ${state.myCredentials.clientIdHint}`
+                ? `Cadastrada, Client ID ${state.myCredentials.clientIdHint}`
                 : usingServer
                   ? 'Usando a credencial configurada no servidor.'
                   : 'Cada pessoa conecta os próprios bancos com a própria conta do Pluggy Passport.'}
@@ -307,12 +304,12 @@ function CredentialsPanel({ state, isOwner, busy, post }: {
         {!editing && (
           <div className="flex shrink-0 gap-3">
             <button type="button" disabled={busy} onClick={() => setEditing(true)}
-              className="text-[12px] font-semibold text-accent hover:underline">
+              className="text-[14px] font-semibold underline underline-offset-4">
               {state.myCredentials ? 'Trocar' : 'Cadastrar'}
             </button>
             {state.myCredentials && (
               <button type="button" disabled={busy} onClick={() => post({ action: 'deleteCredentials' }, 'Credencial removida')}
-                className="text-[12px] font-semibold text-[#7E6E66] hover:text-foreground">
+                className="text-[14px] font-semibold text-muted-foreground hover:text-foreground">
                 Remover
               </button>
             )}
@@ -323,13 +320,13 @@ function CredentialsPanel({ state, isOwner, busy, post }: {
       {editing && (
         <div className="space-y-2 pl-6">
           {!state.credsKeyConfigured && (
-            <p className="text-[11.5px] text-[#8A5A12]">O servidor ainda não está pronto para guardar credenciais (falta PLUGGY_CREDENTIALS_KEY).</p>
+            <p className="text-[14px] text-bad">O servidor ainda não está pronto para guardar credenciais (falta PLUGGY_CREDENTIALS_KEY).</p>
           )}
-          <Input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Client ID"
-            autoComplete="off" className="h-9 font-mono text-[12.5px]" />
-          <Input value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="Client Secret"
-            type="password" autoComplete="new-password" className="h-9 font-mono text-[12.5px]" />
-          <p className="text-[11px] text-muted-foreground">
+          <Input className="bg-background" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Client ID"
+            autoComplete="off" />
+          <Input className="bg-background" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="Client Secret"
+            type="password" autoComplete="new-password" />
+          <p className="text-[14px] text-muted-foreground">
             Em passport.pluggy.ai → Acesso via API → Criar acesso. O secret só aparece uma vez lá; aqui fica guardado cifrado.
           </p>
           <div className="flex gap-2">
@@ -361,15 +358,15 @@ function BankAccountRow({ ba, canManage, busy, options, appCents, onLink, onAlig
   const [deleteManual, setDeleteManual] = useState(true);
 
   return (
-    <div className="rounded-[10px] bg-[#FDFAF8] px-3 py-2.5">
-      <div className="flex items-start justify-between gap-2">
+    <div className="rounded-[16px] bg-background p-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
-          <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#7E6E66]" />
+          <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <div className="truncate text-[13px] font-medium">
-              {ba.name}{ba.number && <span className="text-muted-foreground"> ••{ba.number}</span>}
+            <div className="truncate text-[15px] font-medium">
+              {ba.name}{ba.number && <span className="text-muted-foreground">, final {ba.number}</span>}
             </div>
-            <div className="text-[11.5px] text-muted-foreground">
+            <div className="text-[14px] text-muted-foreground">
               {isCard
                 ? `Usado ${formatBRL(bankCents)}${ba.credit_limit_cents != null ? ` de ${formatBRL(ba.credit_limit_cents)}` : ''}`
                 : `Saldo no banco ${formatBRL(bankCents)}`}
@@ -377,18 +374,18 @@ function BankAccountRow({ ba, canManage, busy, options, appCents, onLink, onAlig
           </div>
         </div>
         {diff != null && (
-          <Badge variant="outline" className={cn('shrink-0',
-            Math.abs(diff) < 1 ? 'border-[#DCEDE7] bg-[#F4F9F7] text-[#1F6B67]' : 'border-[#F2C98A] bg-[#FBF3E6] text-[#8A5A12]')}>
+          <Badge variant="outline" className={cn('ml-6 shrink-0 sm:ml-0',
+            Math.abs(diff) < 1 ? 'bg-good/10 text-good' : 'bg-bad/10 text-bad')}>
             {Math.abs(diff) < 1 ? 'Bate com o app' : `Diferença ${diff > 0 ? '+' : '−'}${formatBRL(Math.abs(diff))}`}
           </Badge>
         )}
       </div>
 
       {appCents != null && (
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 pl-6 text-[11.5px] text-muted-foreground">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 pl-6 text-[14px] text-muted-foreground">
           <span>No app: {isCard ? 'comprometido' : 'saldo'} {formatBRL(appCents)}</span>
           {!isCard && canManage && diff != null && Math.abs(diff) >= 1 && (
-            <button type="button" disabled={busy} onClick={onAlign} className="font-semibold text-accent hover:underline">
+            <button type="button" disabled={busy} onClick={onAlign} className="font-semibold underline underline-offset-4">
               Igualar ao banco
             </button>
           )}
@@ -396,14 +393,14 @@ function BankAccountRow({ ba, canManage, busy, options, appCents, onLink, onAlig
       )}
 
       {ba.account_id && (
-        <div className="mt-0.5 pl-6 text-[11.5px] text-muted-foreground">
+        <div className="mt-0.5 pl-6 text-[14px] text-muted-foreground">
           {ba.import_from
-            ? `Lançamentos vêm do banco desde ${formatFullDate(ba.import_from)}${ba.last_import_at ? ` · última importação ${fmtDateTime(ba.last_import_at)}` : ''}`
+            ? `Lançamentos vêm do banco desde ${formatFullDate(ba.import_from)}${ba.last_import_at ? `, lidos em ${fmtDateTime(ba.last_import_at)}` : ''}`
             : (
               <span>
                 Ainda manual.{' '}
                 {canManage && !cutoffOpen && (
-                  <button type="button" disabled={busy} onClick={() => setCutoffOpen(true)} className="font-semibold text-accent hover:underline">
+                  <button type="button" disabled={busy} onClick={() => setCutoffOpen(true)} className="font-semibold underline underline-offset-4">
                     Passar a vir do banco
                   </button>
                 )}
@@ -413,10 +410,10 @@ function BankAccountRow({ ba, canManage, busy, options, appCents, onLink, onAlig
       )}
 
       {cutoffOpen && !ba.import_from && (
-        <div className="mt-2 space-y-2 rounded-[8px] border border-[#EAE1DA] bg-card p-2.5 pl-3 text-[12px]">
+        <div className="mt-2 space-y-2 rounded-[14px] bg-muted p-3 text-[14px]">
           <label className="flex items-center gap-2">
             <span className="text-muted-foreground">A partir de</span>
-            <Input type="date" value={cutoff} onChange={(e) => setCutoff(e.target.value)} className="h-8 w-[150px] text-[12.5px]" />
+            <Input type="date" value={cutoff} onChange={(e) => setCutoff(e.target.value)} className="w-[170px] bg-background" />
           </label>
           <label className="flex items-start gap-2">
             <Checkbox checked={deleteManual} onCheckedChange={(v) => setDeleteManual(v === true)} className="mt-0.5" />
@@ -435,7 +432,7 @@ function BankAccountRow({ ba, canManage, busy, options, appCents, onLink, onAlig
           disabled={!canManage || busy}
           onValueChange={(v) => onLink(v === NONE ? null : v === NEW ? 'new' : v)}
         >
-          <SelectTrigger className="h-8 text-[12.5px]">
+          <SelectTrigger>
             <SelectValue placeholder={isCard ? 'Ligar a um cartão' : 'Ligar a uma conta'} />
           </SelectTrigger>
           <SelectContent>

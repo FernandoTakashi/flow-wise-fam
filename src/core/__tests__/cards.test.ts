@@ -19,21 +19,19 @@ const dez = inv('dez', 11, 2026, { closingDate: '2026-12-03', dueDate: '2026-12-
 const jan = inv('jan', 12, 2026, { closingDate: '2027-01-03', dueDate: '2027-01-10', bankPaidCents: 0 });
 const base = (o: Partial<FinanceData>): FinanceData => ({
   transactions: [buy('dez', 15000, 11, 2026), buy('jan', 9000, 12, 2026)], accounts: [acc({})], categories: [], categoryBudgets: [],
-  recurrences: [], invoices: [dez, jan], investments: [], members: [], periodLocks: [], settings: null, today: '2026-12-29', ...o,
+  recurrences: [], invoices: [dez, jan], investments: [], members: [], periodLocks: [], today: '2026-12-29', ...o,
 });
 
 describe('fatura de hoje', () => {
-  it('depois do fechamento mostra a que está aberta, não a do mês que já foi paga', () => {
-    const n = cardNow(base({}), 'k');
-    expect(n.toPay).toBeNull();
-    expect(n.main).toMatchObject({ phase: 'open', totalCents: 9000, dueISO: '2027-01-10' });
+  it('mostra a do mês atual, não a do mês anterior que já foi paga', () => {
+    expect(cardNow(base({}), 'k')).toMatchObject({ phase: 'open', totalCents: 9000, dueISO: '2027-01-10' });
     expect(computeInvoiceView(base({}), 'k', 10, 2026).phase).toBe('paid');
   });
 
   it('fechada sem pagar vem na frente; passou do vencimento, está vencida', () => {
     const closed = { ...dez, status: 'closed' as const, bankPaidCents: 5000 };
-    expect(cardNow(base({ invoices: [closed, jan], today: '2026-12-05' }), 'k').main).toMatchObject({ phase: 'closed', dueCents: 10000 });
-    expect(cardNow(base({ invoices: [closed, jan], today: '2026-12-11' }), 'k').main.phase).toBe('late');
+    expect(cardNow(base({ invoices: [closed, jan], today: '2026-12-05' }), 'k')).toMatchObject({ phase: 'closed', dueCents: 10000 });
+    expect(cardNow(base({ invoices: [closed, jan], today: '2026-12-11' }), 'k').phase).toBe('late');
   });
 
   it('fecha pela data mesmo antes de o banco publicar, e a seguinte ainda não abriu', () => {
@@ -43,13 +41,24 @@ describe('fatura de hoje', () => {
     expect(computeInvoiceView({ ...d, today: '2026-12-04' }, 'k', 10, 2026).phase).toBe('closed');
   });
 
+  it('a do mês atual continua aparecendo depois de paga; no mês seguinte vem a nova', () => {
+    const invoices = [dez, { ...jan, status: 'paid' as const, bankTotalCents: 9000, bankPaidCents: 9000 }];
+    expect(cardNow(base({ invoices }), 'k')).toMatchObject({ phase: 'paid', refMonth: 12 });
+    expect(cardNow(base({ invoices, today: '2027-01-04' }), 'k')).toMatchObject({ refMonth: 1, refYear: 2027 });
+  });
+
+  it('virou o mês e a anterior ainda não foi paga: ela fica na frente', () => {
+    expect(cardNow(base({ today: '2027-01-02' }), 'k')).toMatchObject({ phase: 'open', refMonth: 12, dueCents: 9000 });
+    expect(cardNow(base({ today: '2027-01-05' }), 'k')).toMatchObject({ phase: 'closed', refMonth: 12, dueCents: 9000 });
+  });
+
   it('banco fechou (e já foi paga) antes da data prevista: mostra a nova, não a paga', () => {
     const d = base({ today: '2026-12-02' });
-    expect(cardNow(d, 'k').main).toMatchObject({ phase: 'open', totalCents: 9000, dueISO: '2027-01-10' });
+    expect(cardNow(d, 'k')).toMatchObject({ phase: 'open', totalCents: 9000, dueISO: '2027-01-10' });
   });
 
   it('cartão sem nenhuma compra tem fatura aberta zerada', () => {
-    expect(cardNow(base({ invoices: [], transactions: [] }), 'k')).toMatchObject({ toPay: null, main: { phase: 'open', totalCents: 0, dueISO: '2027-01-10' } });
+    expect(cardNow(base({ invoices: [], transactions: [] }), 'k')).toMatchObject({ phase: 'open', totalCents: 0, dueISO: '2027-01-10' });
   });
 
   it('fixo que não caiu na fatura já fechada não soma nela; na aberta soma', () => {

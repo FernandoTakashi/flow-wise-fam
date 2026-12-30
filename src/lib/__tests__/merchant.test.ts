@@ -16,4 +16,9 @@ describe('merchantName', () => {
     ['Apple.Com/Bill', 'Apple.Com/Bill'],
     ['', 'Sem descrição'],
   ])('%s', (raw, out) => expect(merchantName(raw)).toBe(out));
+
+  it('débito automático mostra só a empresa, sem o número do contrato', () => {
+    expect(merchantName('Débito automático DA EMPRESA S.A. 123456789')).toBe('Empresa S.a.');
+    expect(merchantName('Débito automático')).toBe('Débito automático');
+  });
 });

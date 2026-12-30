@@ -28,12 +28,12 @@ export class ErrorBoundary extends Component<Props, State> {
           <AlertTriangle className="h-6 w-6" />
         </div>
         <div>
-          <h1 className="text-lg font-semibold text-foreground">Algo deu errado nesta tela</h1>
-          <p className="mt-1 max-w-md text-sm text-muted-foreground">
-            O erro foi registrado no console. Você pode tentar recarregar esta seção.
+          <h1 className="text-[24px]">Algo deu errado nesta tela</h1>
+          <p className="mt-1 max-w-md text-muted-foreground">
+            Seus dados estão guardados. Tente de novo ou volte ao início.
           </p>
         </div>
-        <pre className="max-w-md overflow-x-auto rounded-md bg-muted p-3 text-left text-xs text-muted-foreground">
+        <pre className="max-w-md overflow-x-auto rounded-[16px] bg-muted p-4 text-left text-[14px] text-muted-foreground">
           {this.state.error.message}
         </pre>
         <div className="flex gap-2">

@@ -219,7 +219,7 @@ export default function SplitGroupDetail({ session }: { session: Session | null 
         <div className="flex shrink-0 gap-2">
           {isOwner && (
             data.group.telegramConnected ? (
-              <span className="flex h-9 items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 text-[12.5px] font-semibold text-emerald-600">
+              <span className="flex h-9 items-center gap-1.5 rounded-full bg-good/10 px-3 text-[12.5px] font-semibold text-good">
                 <CheckCircle2 className="h-3.5 w-3.5" /> Telegram conectado
               </span>
             ) : (
@@ -276,7 +276,7 @@ export default function SplitGroupDetail({ session }: { session: Session | null 
                 section.rows.push(
                   <div key={e.id} role="button" tabIndex={0} onClick={() => setViewExpense(e)}
                     onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setViewExpense(e); } }}
-                    className="flex cursor-pointer items-center gap-3 border-b border-[#F4EDE7] px-1 py-3 last:border-0 hover:bg-muted/40">
+                    className="flex cursor-pointer items-center gap-3 border-b border-border px-1 py-3 last:border-0 hover:bg-muted/40">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                       <Receipt className="h-4 w-4" />
                     </span>
@@ -289,8 +289,8 @@ export default function SplitGroupDetail({ session }: { session: Session | null 
                     <div className="flex shrink-0 items-center gap-1.5">
                       {net !== 0 && (
                         <div className="text-right text-[12px] leading-tight">
-                          <div className={net > 0 ? 'text-emerald-600' : 'text-red-600'}>{net > 0 ? 'você recebe' : 'você deve'}</div>
-                          <div className={cn('font-bold tabular-nums', net > 0 ? 'text-emerald-600' : 'text-red-600')}>{formatBRL(Math.abs(net))}</div>
+                          <div className={net > 0 ? 'text-good' : 'text-bad'}>{net > 0 ? 'você recebe' : 'você deve'}</div>
+                          <div className={cn('font-bold tabular-nums', net > 0 ? 'text-good' : 'text-bad')}>{formatBRL(Math.abs(net))}</div>
                         </div>
                       )}
                       {canEdit && (
@@ -315,8 +315,8 @@ export default function SplitGroupDetail({ session }: { session: Session | null 
                 const fromLabel = p.fromMember === myMemberId ? 'Você' : memberName(p.fromMember);
                 const toLabel = p.toMember === myMemberId ? 'você' : memberName(p.toMember);
                 section.rows.push(
-                  <div key={p.id} className="flex items-center gap-3 border-b border-[#F4EDE7] px-1 py-3 last:border-0">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
+                  <div key={p.id} className="flex items-center gap-3 border-b border-border px-1 py-3 last:border-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-good/10 text-good">
                       <ArrowRightLeft className="h-4 w-4" />
                     </span>
                     <div className="min-w-0 flex-1">
@@ -335,7 +335,7 @@ export default function SplitGroupDetail({ session }: { session: Session | null 
               return sections;
             }, []).map((section) => (
               <div key={section.monthKey}>
-                <div className="mb-1.5 px-1 text-[12.5px] font-bold uppercase tracking-wide text-muted-foreground">
+                <div className="mb-1.5 px-1 text-[12.5px] font-bold text-muted-foreground">
                   {section.label}
                 </div>
                 <div className="rounded-[14px] border border-border bg-card px-2.5">{section.rows}</div>
@@ -355,7 +355,7 @@ export default function SplitGroupDetail({ session }: { session: Session | null 
                 <span className="flex items-center gap-2 text-sm">
                   <strong>{memberName(s.fromMemberId)}</strong> deve pra <strong>{memberName(s.toMemberId)}</strong>
                 </span>
-                <span className="font-bold tabular-nums text-red-600">{formatBRL(s.amountCents)}</span>
+                <span className="font-bold tabular-nums text-bad">{formatBRL(s.amountCents)}</span>
               </div>
             ))}
           </div>
@@ -590,7 +590,7 @@ function ExpenseDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className={cn('sm:max-w-lg flex flex-col overflow-hidden', SHEET_DIALOG_CLASS)}>
-        <div className="mx-auto mb-1 h-[5px] w-11 shrink-0 rounded-full bg-[#DDD1C9] sm:hidden" />
+        <div className="mx-auto mb-1 h-[5px] w-11 shrink-0 rounded-full bg-input sm:hidden" />
         <DialogHeader className="shrink-0"><DialogTitle>{editing ? 'Editar despesa' : 'Nova despesa'}</DialogTitle></DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-0.5">
           <div className="space-y-1.5">
@@ -645,7 +645,7 @@ function ExpenseDialog({
                     <MoneyInput valueCents={exactShares[id] ?? 0} onChangeCents={(c) => setExactShares((prev) => ({ ...prev, [id]: c }))} />
                   </div>
                 ))}
-                <p className={`text-[12px] ${exactSum === amountCents ? 'text-emerald-600' : 'text-red-600'}`}>
+                <p className={`text-[12px] ${exactSum === amountCents ? 'text-good' : 'text-bad'}`}>
                   Soma: {formatBRL(exactSum)} de {formatBRL(amountCents)}
                 </p>
               </div>
@@ -714,7 +714,7 @@ function PaymentDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className={cn('sm:max-w-sm flex flex-col overflow-hidden', SHEET_DIALOG_CLASS)}>
-        <div className="mx-auto mb-1 h-[5px] w-11 shrink-0 rounded-full bg-[#DDD1C9] sm:hidden" />
+        <div className="mx-auto mb-1 h-[5px] w-11 shrink-0 rounded-full bg-input sm:hidden" />
         <DialogHeader className="shrink-0"><DialogTitle>Registrar acerto</DialogTitle></DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto py-0.5">
@@ -735,7 +735,7 @@ function PaymentDialog({
                       onClick={() => { setSelected(s); setStep('confirm'); }}>
                       <div className="min-w-0">
                         <div className="truncate font-semibold">{nameOf(otherId)}</div>
-                        <div className={cn('text-[12.5px]', myMemberId ? (iOwe ? 'text-red-600' : 'text-emerald-600') : 'text-muted-foreground')}>
+                        <div className={cn('text-[12.5px]', myMemberId ? (iOwe ? 'text-bad' : 'text-good') : 'text-muted-foreground')}>
                           {myMemberId ? (iOwe ? 'você deve' : 'deve pra você') : `${nameOf(s.fromMemberId)} deve pra ${nameOf(s.toMemberId)}`}
                         </div>
                       </div>

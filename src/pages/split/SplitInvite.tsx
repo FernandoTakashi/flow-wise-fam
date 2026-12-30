@@ -86,7 +86,7 @@ export default function SplitInvite({ session }: { session: Session | null }) {
     return (
       <SplitShell isGuest={!isRealUser}>
         <div className="mx-auto max-w-sm rounded-[18px] border border-border bg-card p-6 text-center">
-          <p className="text-[13px] font-semibold text-emerald-600">Você entrou no grupo ✓</p>
+          <p className="text-[13px] font-semibold text-good">Você entrou no grupo</p>
           <h1 className="mt-1 font-display text-[22px] font-bold text-balance">{preview.groupName}</h1>
           <p className="mt-4 text-sm text-muted-foreground">
             Esse grupo também tem uma conversa no Telegram — entrando lá, dá pra lançar despesa e ver o saldo

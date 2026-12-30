@@ -26,7 +26,7 @@ const tx = (o: Partial<Transaction>): Transaction => ({
 
 const base = (o: Partial<FinanceData> = {}): FinanceData => ({
   transactions: [], accounts: [], categories: [], categoryBudgets: [], recurrences: [], invoices: [],
-  investments: [], members: [], periodLocks: [], settings: null, today: '2026-06-20', ...o,
+  investments: [], members: [], periodLocks: [], today: '2026-06-20', ...o,
 });
 
 describe('fixedIncomeCents', () => {

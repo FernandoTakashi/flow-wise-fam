@@ -9,21 +9,26 @@ import type { Session } from '@supabase/supabase-js';
 import { FinanceProvider } from '@/contexts/FinanceContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Layout } from '@/components/Layout';
+import { PageLoading } from '@/components/PageHeader';
 import AuthPage from '@/pages/Auth';
 import ResetPassword from '@/pages/ResetPassword';
 
 const SplitApp = lazy(() => import('@/pages/split/SplitApp'));
-const Dashboard = lazy(() => import('@/pages/Dashboard'));
-const Transactions = lazy(() => import('@/pages/Transactions'));
-const Receitas = lazy(() => import('@/pages/Receitas'));
+const Agora = lazy(() => import('@/pages/Agora'));
+const Meses = lazy(() => import('@/pages/Meses'));
+const Extrato = lazy(() => import('@/pages/Extrato'));
 const Recurrences = lazy(() => import('@/pages/Recurrences'));
 const Cards = lazy(() => import('@/pages/Cards'));
 const Investments = lazy(() => import('@/pages/Investments'));
 const Budget = lazy(() => import('@/pages/Budget'));
-const Projection = lazy(() => import('@/pages/Projection'));
-const Reports = lazy(() => import('@/pages/Reports'));
 const Settings = lazy(() => import('@/pages/Settings'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
+
+/** Endereços antigos: quem tiver salvo continua chegando no lugar certo. */
+const MOVED: Record<string, string> = {
+  '/lancamentos': '/extrato', '/saidas': '/extrato', '/receitas': '/extrato?tipo=entrada', '/entradas': '/extrato?tipo=entrada',
+  '/projecao': '/meses', '/relatorios': '/meses',
+};
 
 const queryClient = new QueryClient();
 
@@ -62,7 +67,7 @@ const App = () => {
   // Dividir (?invite=<id>, ver SplitInvite.tsx/Auth.tsx) sem sair da
   // página (login direto, sem precisar confirmar e-mail) — a sessão de
   // verdade aparece mas a URL não muda sozinha, então volta pro convite
-  // manualmente em vez de cair no Dashboard. Quando o retorno vem de um
+  // manualmente em vez de cair na tela inicial. Quando o retorno vem de um
   // redirect de verdade (confirmação de e-mail ou Google), o link já
   // aponta direto pra /dividir/convite/<id> e nem passa por aqui.
   useEffect(() => {
@@ -75,7 +80,7 @@ const App = () => {
 
   // Sessão anônima (criada só pra entrar num grupo do Dividir como visitante)
   // NUNCA conta como login de verdade aqui — sem isso, quem chega na
-  // carteira normal com essa sessão ainda ativa cai direto no Dashboard
+  // carteira normal com essa sessão ainda ativa cai direto no app
   // com uma conta sem nenhuma carteira (handle_new_user pula a criação pra
   // anônimo de propósito), quebrando a tela em vez de pedir login.
   const isRealSession = !!session && !session.user.is_anonymous;
@@ -122,20 +127,17 @@ const App = () => {
             <Toaster />
             <Sonner />
             <Layout>
-              <Suspense fallback={<div className="p-8 text-sm text-muted-foreground">Carregando seção…</div>}>
+              <Suspense fallback={<PageLoading />}>
                 <Routes>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/lancamentos" element={<Transactions kind="expense" />} />
-                  <Route path="/receitas" element={<Receitas />} />
-                  <Route path="/fixos" element={<Recurrences kind="expense" />} />
-                  <Route path="/saidas" element={<Navigate to="/lancamentos" replace />} />
-                  <Route path="/entradas" element={<Navigate to="/receitas" replace />} />
+                  <Route path="/" element={<Agora />} />
+                  <Route path="/meses" element={<Meses />} />
+                  <Route path="/extrato" element={<Extrato />} />
+                  <Route path="/fixos" element={<Recurrences />} />
                   <Route path="/cartoes" element={<Cards />} />
                   <Route path="/investimentos" element={<Investments />} />
                   <Route path="/orcamento" element={<Budget />} />
-                  <Route path="/projecao" element={<Projection />} />
-                  <Route path="/relatorios" element={<Reports />} />
                   <Route path="/ajustes" element={<Settings />} />
+                  {Object.entries(MOVED).map(([from, to]) => <Route key={from} path={from} element={<Navigate to={to} replace />} />)}
                   <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>

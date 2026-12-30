@@ -24,6 +24,7 @@ export function merchantName(raw: string): string {
   }
   let s = text
     .replace(/\s*-?\s*DOCTO:?\s*\d+\s*$/i, '')
+    .replace(/^d[eé]bito autom[aá]tico\s+(d[ao]\s+)?(.+?)(\s+\d{5,})?$/i, '$2')
     .replace(/^(compra (no )?(d[eé]bito|cr[eé]dito))\s+/i, '')
     .replace(/\s*\(?\d{1,2}\/\d{1,2}\)?\s*$/, '');                    // parcela no fim
   const pix = /^pix (recebido|enviado)\s*[-:]?\s*(de[sm]?:?)?\s+(.+)$/i.exec(s);

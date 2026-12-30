@@ -79,7 +79,7 @@ export default function SplitGroups({ session }: { session: Session | null }) {
                 </div>
               </div>
               <div className={`shrink-0 pl-3 text-right text-sm font-bold tabular-nums ${
-                g.netCents > 0 ? 'text-emerald-600' : g.netCents < 0 ? 'text-red-600' : 'text-muted-foreground'
+                g.netCents > 0 ? 'text-good' : g.netCents < 0 ? 'text-bad' : 'text-muted-foreground'
               }`}>
                 {g.netCents === 0 ? 'quite' : `${g.netCents > 0 ? '+' : ''}${formatBRL(g.netCents)}`}
               </div>

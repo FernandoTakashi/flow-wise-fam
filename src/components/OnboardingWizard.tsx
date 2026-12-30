@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { PartyPopper, Wallet as WalletIcon, UserPlus, Send, Sparkles } from 'lucide-react';
 
 type StepId = 'welcome' | 'wallet' | 'invite' | 'bot' | 'done';
 
@@ -96,16 +95,13 @@ export function OnboardingWizard() {
       <DialogContent className="max-w-md" onInteractOutside={(e) => e.preventDefault()}>
         <div className="mb-1 flex items-center gap-1.5">
           {steps.map((s, i) => (
-            <span key={s} className={`h-1.5 flex-1 rounded-full ${i <= stepIdx ? 'bg-primary' : 'bg-muted'}`} />
+            <span key={s} className={`h-1.5 flex-1 rounded-full ${i <= stepIdx ? 'bg-ink' : 'bg-muted'}`} />
           ))}
         </div>
 
         {step === 'welcome' && (
           <>
             <DialogHeader>
-              <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <Sparkles className="h-5 w-5" />
-              </div>
               <DialogTitle>Bem-vindo(a) ao CaRe Wallet</DialogTitle>
               <DialogDescription>
                 {isOwner
@@ -114,7 +110,7 @@ export function OnboardingWizard() {
               </DialogDescription>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
-              São só {steps.length - 1} passinhos rápidos — dá pra pular qualquer um e ajustar depois em Ajustes.
+              Dá para pular qualquer passo e mudar depois em Ajustes.
             </p>
           </>
         )}
@@ -122,9 +118,6 @@ export function OnboardingWizard() {
         {step === 'wallet' && (
           <>
             <DialogHeader>
-              <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <WalletIcon className="h-5 w-5" />
-              </div>
               <DialogTitle>Sua carteira</DialogTitle>
               <DialogDescription>Dê um nome à carteira e à sua conta principal.</DialogDescription>
             </DialogHeader>
@@ -139,8 +132,8 @@ export function OnboardingWizard() {
                   <Input value={accName} onChange={(e) => setAccName(e.target.value)} placeholder="Carteira" />
                 </div>
               )}
-              <p className="text-[11.5px] text-muted-foreground">
-                O saldo e os cartões chegam do banco: conecte em Ajustes → Integrações.
+              <p className="text-[14px] text-muted-foreground">
+                O saldo e os cartões chegam do banco: conecte em Ajustes, Bancos.
               </p>
             </div>
           </>
@@ -149,11 +142,8 @@ export function OnboardingWizard() {
         {step === 'invite' && (
           <>
             <DialogHeader>
-              <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <UserPlus className="h-5 w-5" />
-              </div>
               <DialogTitle>Convide quem divide as contas com você</DialogTitle>
-              <DialogDescription>Opcional — a pessoa precisa já ter uma conta no CaRe Wallet.</DialogDescription>
+              <DialogDescription>Opcional: a pessoa precisa já ter uma conta no CaRe Wallet.</DialogDescription>
             </DialogHeader>
             <div className="space-y-1.5">
               <Label>E-mail</Label>
@@ -167,11 +157,8 @@ export function OnboardingWizard() {
         {step === 'bot' && (
           <>
             <DialogHeader>
-              <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <Send className="h-5 w-5" />
-              </div>
               <DialogTitle>Lance gastos pelo Telegram</DialogTitle>
-              <DialogDescription>Opcional — dá pra conectar a qualquer momento em Ajustes → Integrações.</DialogDescription>
+              <DialogDescription>Opcional: dá para conectar depois em Ajustes.</DialogDescription>
             </DialogHeader>
             <TelegramIntegration />
           </>
@@ -180,12 +167,9 @@ export function OnboardingWizard() {
         {step === 'done' && (
           <>
             <DialogHeader>
-              <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <PartyPopper className="h-5 w-5" />
-              </div>
               <DialogTitle>Tudo pronto</DialogTitle>
               <DialogDescription>
-                Sua carteira está configurada. Ao longo das primeiras telas você vai ver dicas rápidas do que cada uma faz.
+                Sua carteira está configurada. Conecte os bancos em Ajustes e o resto chega sozinho.
               </DialogDescription>
             </DialogHeader>
           </>
@@ -208,7 +192,7 @@ export function OnboardingWizard() {
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={goNext}>Pular</Button>
             )}
             <Button type="button" size="sm" disabled={busy} onClick={goNext}>
-              {isLast ? 'Ir para o Dashboard' : step === 'wallet' ? 'Salvar e continuar' : step === 'invite' && inviteEmail.trim() ? 'Convidar e continuar' : 'Continuar'}
+              {isLast ? 'Abrir o app' : step === 'wallet' ? 'Salvar e continuar' : step === 'invite' && inviteEmail.trim() ? 'Convidar e continuar' : 'Continuar'}
             </Button>
           </div>
         </DialogFooter>

@@ -7,8 +7,8 @@ import { toast } from '@/hooks/use-toast';
 import { Loader2, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { Mascot } from '@/components/Mascot';
 
-const FIELD = 'h-[52px] rounded-[14px] border-[#E2D7CF] bg-white text-[15px]';
-const LABEL = 'text-[12.5px] font-semibold text-[#5C4C45]';
+const FIELD = 'h-[54px]';
+const LABEL = 'text-[14px] text-muted-foreground';
 
 // Convite do Dividir (?invite=<id>) viaja na própria URL, não em
 // localStorage — assim sobrevive a confirmação de e-mail ou login via
@@ -162,14 +162,14 @@ export default function AuthPage() {
     return (
       <div className="flex min-h-screen flex-col justify-center bg-background px-[26px] pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))]">
         <div className="mx-auto flex w-full max-w-sm flex-col gap-6 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#E7F2F1] text-accent">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[18px] bg-muted">
             <MailCheck className="h-7 w-7" />
           </div>
           <div>
             <h1 className="font-display text-[24px] font-bold text-foreground">
               {isConfirm ? 'Confirme seu e-mail' : 'Link enviado'}
             </h1>
-            <p className="mt-2 text-[14px] leading-[1.5] text-[#5C4C45]">
+            <p className="mt-2 text-[14px] leading-[1.5] text-muted-foreground">
               {isConfirm
                 ? <>Enviamos um link de confirmação para <strong>{email}</strong>. Abra e confirme para entrar.</>
                 : <>Enviamos um link para redefinir a senha para <strong>{email}</strong>.</>}
@@ -177,12 +177,12 @@ export default function AuthPage() {
             </p>
           </div>
           {isConfirm && (
-            <Button variant="outline" className="h-[46px] rounded-[14px]" disabled={resending} onClick={handleResend}>
+            <Button variant="outline" className="h-[46px]" disabled={resending} onClick={handleResend}>
               {resending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Reenviando…</> : 'Reenviar e-mail'}
             </Button>
           )}
           <button type="button" onClick={() => { setSent(null); setMode('login'); }}
-            className="text-[13.5px] font-semibold text-accent hover:underline">
+            className="text-[15px] font-semibold underline underline-offset-4">
             Voltar para o login
           </button>
         </div>
@@ -197,8 +197,8 @@ export default function AuthPage() {
         <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
           <div>
             <h1 className="font-display text-[24px] font-bold text-foreground">Esqueci minha senha</h1>
-            <p className="mt-2 text-[14px] leading-[1.5] text-[#5C4C45]">
-              Informe o e-mail da sua conta — enviamos um link pra você definir uma senha nova.
+            <p className="mt-2 text-[14px] leading-[1.5] text-muted-foreground">
+              Informe o e-mail da sua conta e enviamos um link para criar uma senha nova.
             </p>
           </div>
           <form onSubmit={handleReset} className="flex flex-col gap-4">
@@ -207,11 +207,11 @@ export default function AuthPage() {
               <Input id="reset-email" type="email" inputMode="email" placeholder="voce@email.com" autoComplete="email"
                 autoFocus value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} required className={FIELD} />
             </div>
-            <Button type="submit" disabled={resetting} className="h-[54px] rounded-[14px] text-[16px] font-bold">
+            <Button type="submit" disabled={resetting} className="h-[54px]">
               {resetting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Enviando…</> : 'Enviar link de redefinição'}
             </Button>
             <button type="button" onClick={() => setShowForgot(false)}
-              className="text-center text-[13.5px] font-semibold text-accent hover:underline">
+              className="text-center text-[15px] font-semibold underline underline-offset-4">
               Voltar para o login
             </button>
           </form>
@@ -230,10 +230,10 @@ export default function AuthPage() {
             <h1 className="font-display text-[32px] font-bold leading-[1.08] tracking-[-0.025em] text-foreground">
               Finanças da família,<br />sem planilha.
             </h1>
-            <p className="mt-2 text-[14.5px] leading-[1.45] text-[#5C4C45]">
+            <p className="mt-2 text-[14.5px] leading-[1.45] text-muted-foreground">
               {isRegister
-                ? 'Crie sua conta — a carteira da família é criada junto.'
-                : 'Acesse sua carteira para acompanhar os gastos, as faturas e a projeção do mês.'}
+                ? 'Crie sua conta. A carteira da família nasce junto.'
+                : 'Entre para ver contas, faturas e o que vem pela frente.'}
             </p>
           </div>
         </div>
@@ -263,15 +263,15 @@ export default function AuthPage() {
                 className={`${FIELD} pr-12`} />
               <button type="button" onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? 'Ocultar senha' : 'Mostrar senha'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#A9968C]">
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                 {showPw ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
             </div>
-            {isRegister && <p className="text-[11.5px] text-[#7E6E66]">Pelo menos 8 caracteres.</p>}
+            {isRegister && <p className="text-[15px] text-muted-foreground">Pelo menos 8 caracteres.</p>}
           </div>
 
           <Button type="submit" disabled={loading}
-            className="h-[54px] rounded-[14px] text-[16px] font-bold">
+            className="h-[54px]">
             {loading
               ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {isRegister ? 'Criando…' : 'Entrando…'}</>
               : isRegister ? 'Criar conta grátis' : 'Acessar conta'}
@@ -279,35 +279,35 @@ export default function AuthPage() {
 
           <div className="flex items-center justify-between">
             {isRegister ? (
-              <span className="text-[13.5px] text-[#7E6E66]">Já tem conta?</span>
+              <span className="text-[15px] text-muted-foreground">Já tem conta?</span>
             ) : (
               <button type="button" onClick={() => { setResetEmail(email); setShowForgot(true); }}
-                className="text-[13.5px] text-[#7E6E66] hover:underline">
+                className="text-[15px] text-muted-foreground hover:underline">
                 Esqueci minha senha
               </button>
             )}
             <button type="button" onClick={() => setMode(isRegister ? 'login' : 'register')}
-              className="text-[13.5px] font-bold text-accent hover:underline">
+              className="text-[15px] font-bold underline underline-offset-4">
               {isRegister ? 'Entrar' : 'Criar conta'}
             </button>
           </div>
         </form>
 
         <div className="flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#EAE1DA]" />
-          <span className="text-[12px] font-semibold text-[#A9968C]">ou</span>
-          <div className="h-px flex-1 bg-[#EAE1DA]" />
+          <div className="h-px flex-1 bg-border" />
+          <span className="text-[15px] font-semibold text-muted-foreground">ou</span>
+          <div className="h-px flex-1 bg-border" />
         </div>
 
         <Button type="button" variant="outline" disabled={googleLoading || loading} onClick={handleGoogle}
-          className="h-[52px] rounded-[14px] border-[#E2D7CF] bg-white text-[15px] font-semibold text-[#3C3229] hover:bg-[#FAF6F2]">
+          className="h-[54px]">
           {googleLoading
             ? <Loader2 className="mr-2.5 h-[18px] w-[18px] animate-spin" />
             : <GoogleG className="mr-2.5 h-[18px] w-[18px]" />}
           Continuar com Google
         </Button>
 
-        <p className="text-center text-[12px] text-muted-foreground">
+        <p className="text-center text-[15px] text-muted-foreground">
           &copy; {new Date().getFullYear()} CaRe Wallet
         </p>
       </div>
