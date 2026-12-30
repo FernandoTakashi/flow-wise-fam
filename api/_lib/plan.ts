@@ -1,7 +1,7 @@
 // O orçamento e as dicas em mensagens do Telegram. As contas são as mesmas do app: tudo sai
 // de src/core pelo arquivo gerado.
 import {
-  advice, categoriesFor, computeBudget, looseCents, looseSpending, perDayText, toFinanceData,
+  advice, available, availableText, categoriesFor, computeBudget, looseCents, looseSpending, toFinanceData,
   type BudgetSummary, type FinanceData, type LooseGroup,
 } from './core.generated.js';
 import { formatBRL, isoParts } from './shared.js';
@@ -25,10 +25,12 @@ export async function loadFinance(walletId: string, todayISO: string): Promise<F
 const pct = (part: number, whole: number): number => (whole > 0 ? Math.round((Math.max(0, part) / whole) * 100) : 0);
 const countOf = (list: LooseGroup[]): number => list.reduce((s, g) => s + g.txs.length, 0);
 
-function spendLine(b: BudgetSummary, today: string): string {
-  return b.leftCents < 0
-    ? `O dia a dia passou <b>${formatBRL(-b.leftCents)}</b> do que cabia.`
-    : `Dá para gastar mais <b>${formatBRL(b.leftCents)}</b> no dia a dia${perDayText(b.leftCents, today)}.`;
+/** Quanto dá para gastar de verdade: o menor entre o que sobra nas contas e o que cabe no orçamento. */
+function spendLine(d: FinanceData, b: BudgetSummary): { ok: boolean; line: string; byCash: boolean } {
+  const { y, m } = isoParts(d.today);
+  const a = available(d, m, y, b)!;
+  const say = availableText(a, d.today);
+  return { ok: say.ok, line: `<b>${say.title}.</b> ${say.text}`, byCash: a.by === 'cash' };
 }
 
 /** Resumo do mês: quanto ainda dá para gastar, os três tetos e o que fazer. Null se a carteira está vazia. */
@@ -40,7 +42,7 @@ export function planMessage(d: FinanceData): BotMessage | null {
   const lines = [`<b>Como está ${MES[m]}</b>`];
   if (b.incomeCents > 0) {
     lines.push(
-      spendLine(b, d.today), '',
+      spendLine(d, b).line, '',
       `Contas fixas: <b>${pct(b.billsCents, b.fixedBaseCents)}%</b> das entradas fixas, o teto é 50%`,
       `Dia a dia: <b>${pct(b.everydayCents, b.incomeCents)}%</b> do que entrou, o teto é 30%`,
       `Guardado: <b>${pct(b.investedThisMonthCents, b.incomeCents)}%</b>, a meta é ${pct(b.saveTargetCents, b.incomeCents)}%`,
@@ -58,14 +60,15 @@ export function planMessage(d: FinanceData): BotMessage | null {
 
 export type AlertKind = 'everyday80' | 'everyday100';
 
-/** Aviso de que o dinheiro do dia a dia está acabando ou acabou. */
+/** Aviso de que o dinheiro para gastar está acabando ou acabou, nas contas ou no orçamento. */
 export function everydayAlert(d: FinanceData): { kind: AlertKind; text: string } | null {
   const { y, m } = isoParts(d.today);
   const b = computeBudget(d, m, y);
   if (b.incomeCents <= 0) return null;
-  if (b.leftCents < 0) return { kind: 'everyday100', text: `<b>O dia a dia de ${MES[m]} passou do teto</b>\n${spendLine(b, d.today)} Mande /resumo para ver onde dá para segurar.` };
+  const { ok, line, byCash } = spendLine(d, b);
+  if (!ok) return { kind: 'everyday100', text: `<b>${byCash ? 'O dinheiro das contas já está todo comprometido' : `O dia a dia de ${MES[m]} passou do teto`}</b>\n${line} Mande /resumo para ver onde dá para segurar.` };
   if (b.roomCents > 0 && b.everydayCents >= b.roomCents * NEAR) {
-    return { kind: 'everyday80', text: `<b>Já foram ${Math.floor((b.everydayCents / b.roomCents) * 100)}% do dinheiro do dia a dia de ${MES[m]}</b>\n${spendLine(b, d.today)}` };
+    return { kind: 'everyday80', text: `<b>Já foram ${Math.floor((b.everydayCents / b.roomCents) * 100)}% do dinheiro do dia a dia de ${MES[m]}</b>\n${line}` };
   }
   return null;
 }

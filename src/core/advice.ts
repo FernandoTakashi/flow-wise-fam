@@ -1,8 +1,9 @@
 // O que vale a pena fazer agora, tirado dos números do mês. São as mesmas frases no app e no
 // Telegram. Só fala do mês atual: do que já passou não há o que decidir.
-import { isoParts, MONTHS_PT } from '@/lib/dates';
+import { formatDayMonthShort, isoParts, MONTHS_PT } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
-import { computeBudget, fixedFilter, type BudgetSummary } from './budget';
+import { available } from './available';
+import { computeBudget, fixedFilter, type BudgetRow, type BudgetSummary } from './budget';
 import { ownOfEntry } from './others';
 import { topPlaces } from './places';
 import { netOfRefunds } from './refunds';
@@ -54,14 +55,28 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
   const spent = spendTx(d.transactions, d.accounts).filter((t) => t.refMonth === m + 1 && t.refYear === y);
   const everyday = spent.filter((t) => !isFixed(t));
   const out: Advice[] = [];
-  const over = b.incomeCents > 0 && b.leftCents < 0;
+  const can = available(d, m, y, b);
+  const canCents = can?.cents ?? 0;
+  // não dá para gastar mais: falta dinheiro nas contas ou o dia a dia passou do teto
+  const over = !!can && (can.cashCents !== null || can.planCents !== null) && canCents <= 0;
 
   // --- o mês que vem já tem dono? ---
   if (over || day >= NEXT_FROM_DAY) {
     const at = new Date(y, m + 1, 1);
     const n = computeBudget(d, at.getMonth(), at.getFullYear());
-    if (n.incomeCents > 0 && n.everydayCents > 0) {
-      const name = MONTHS_PT[at.getMonth()];
+    const a = available(d, at.getMonth(), at.getFullYear(), n);
+    const name = MONTHS_PT[at.getMonth()];
+    if (a && a.by === 'cash' && a.cents <= 0) {
+      out.push({
+        key: 'next', kind: 'next', title: `Em ${name.toLowerCase()} ainda não dá para gastar`,
+        text: `Só com o que já se sabe, faltam ${formatBRL(-a.cents)} nas contas em ${formatDayMonthShort(a.tightISO!)}. Compra parcelada agora aumenta isso.`,
+      });
+    } else if (a && a.by === 'cash') {
+      out.push({
+        key: 'next', kind: 'next', title: `Em ${name.toLowerCase()} dá para gastar até ${formatBRL(a.cents)}`,
+        text: 'É o que sobra nas contas depois das contas fixas, faturas e parcelas que já se conhecem.',
+      });
+    } else if (n.incomeCents > 0 && n.everydayCents > 0) {
       out.push({
         key: 'next', kind: 'next',
         title: n.leftCents >= 0 ? `Em ${name.toLowerCase()} cabem só mais ${formatBRL(n.leftCents)}` : `${name} já passou ${formatBRL(-n.leftCents)} do teto`,
@@ -91,30 +106,31 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
 
   // --- neste ritmo o dinheiro acaba antes do mês ---
   const lastDay = new Date(y, m + 1, 0).getDate();
-  if (b.leftCents > 0 && day >= PACE_FROM_DAY && day < lastDay) {
+  if (canCents > 0 && day >= PACE_FROM_DAY && day < lastDay) {
     // parcela de compra antiga cai de uma vez: não é ritmo
     const parcels = everyday.filter((t) => (t.installmentNo ?? 1) > 1).reduce((s, t) => s + t.amountCents, 0) + b.undetailedCents;
     const perDay = Math.max(0, b.everydayCents - parcels) / day;
-    const lasts = day + Math.floor(b.leftCents / Math.max(1, perDay));
+    const lasts = day + Math.floor(canCents / Math.max(1, perDay));
     if (lasts < lastDay) {
       out.push({
         key: 'pace', kind: 'pace', title: `Nesse ritmo, o dinheiro do dia a dia acaba dia ${lasts}`,
-        text: `Estão saindo ${formatBRL(Math.round(perDay))} por dia. Para chegar ao fim de ${mes}, o ideal é até ${formatBRL(Math.floor(b.leftCents / (lastDay - day + 1)))}.`,
+        text: `Estão saindo ${formatBRL(Math.round(perDay))} por dia. Para chegar ao fim de ${mes}, o ideal é até ${formatBRL(Math.floor(canCents / (lastDay - day + 1)))}.`,
       });
     }
   }
 
-  // --- categorias que fugiram do costume ---
-  // sem histórico não há costume; assinaturas têm a dica delas
-  const loud = b.rows.filter((r) => r.categoryId && r.overCents > 0 && (r.limitCents != null || (r.normalCents ?? 0) > 0)
-    && !/^outros$|assinatura/.test(plain(r.name).trim()) && r.spentCents > r.fixedCents)
-    .sort((a, c) => c.overCents - a.overCents).slice(0, MAX_CATEGORIES);
+  // --- onde dá para segurar: o que passou do limite e, sem dinheiro para gastar, as maiores ---
+  // assinaturas têm a dica delas
+  const free = (r: BudgetRow) => r.spentCents - r.fixedCents;
+  const loud = b.rows.filter((r) => r.categoryId && (r.overCents > 0 || (over && r.limitCents == null))
+    && !/^outros$|assinatura/.test(plain(r.name).trim()) && free(r) > 0)
+    .sort((a, c) => c.overCents - a.overCents || free(c) - free(a)).slice(0, MAX_CATEGORIES);
   for (const r of loud) {
     const top = topPlaces(netOfRefunds(everyday.filter((t) => t.categoryId === r.categoryId)))[0];
     out.push({
       key: `category:${r.categoryId}`, kind: 'category', category: { id: r.categoryId!, name: r.name },
-      title: `${r.name}: ${formatBRL(r.overCents)} acima do ${r.limitCents != null ? 'limite' : 'costume'}`,
-      text: `${r.limitCents != null ? `O limite é ${formatBRL(r.limitCents)}` : `O normal é ${formatBRL(r.normalCents ?? 0)} por mês`}.${top ? ` O que mais pesou foi ${top.name}, ${formatBRL(top.cents)}${top.count > 1 ? ` em ${times(top.count)}` : ''}.` : ''}`,
+      title: r.overCents > 0 ? `${r.name}: ${formatBRL(r.overCents)} acima do limite` : `${r.name} levou ${formatBRL(free(r))} do dia a dia`,
+      text: [r.limitCents != null && `O limite é ${formatBRL(r.limitCents)}.`, top ? `O que mais pesou foi ${top.name}, ${formatBRL(top.cents)}${top.count > 1 ? ` em ${times(top.count)}` : ''}.` : r.limitCents == null && 'Está entre os maiores gastos do mês.'].filter(Boolean).join(' '),
     });
   }
 

@@ -36,7 +36,9 @@ export function purchaseKey(t: { description: string; installmentNo?: number | n
 export function toFinanceData(rows: SnapshotRows, today: string): FinanceData;
 export function computeBudget(d: FinanceData, month: number, year: number): BudgetSummary;
 export function advice(d: FinanceData, budget?: BudgetSummary): Advice[];
-export function perDayText(leftCents: number, today: string): string;
+export interface Available { cents: number; by: 'cash' | 'plan'; cashCents: number | null; planCents: number | null; tightISO: string | null; backISO: string | null }
+export function available(d: FinanceData, month: number, year: number, budget?: BudgetSummary): Available | null;
+export function availableText(a: Available, today: string, future?: boolean): { ok: boolean; title: string; text: string };
 export function looseCents(list: LooseGroup[]): number;
 export function looseSpending(d: FinanceData, month: number, year: number): LooseGroup[];
 export function categoriesFor(d: FinanceData, guess: string | null): CoreCategory[];

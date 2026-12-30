@@ -10,7 +10,7 @@ export interface TimelineMonth {
   when: 'past' | 'now' | 'future';
   inCents: number;
   outCents: number;
-  /** só no futuro: quanto deve ter nas contas no fim do mês */
+  /** só no futuro: quanto fica nas contas no fim do mês com o que já se sabe */
   cashEndCents: number | null;
 }
 
@@ -29,7 +29,7 @@ function firstMonth(d: FinanceData): { month: number; year: number } | null {
 
 /**
  * Todos os meses numa fita só: os que passaram com o que aconteceu, o atual já com o que
- * falta, e os próximos `horizon` com faturas e fixos conhecidos mais o gasto do dia a dia.
+ * falta, e os próximos `horizon` só com as faturas, parcelas e fixos que já se conhecem.
  */
 export function timeline(d: FinanceData, horizon: number): TimelineMonth[] {
   const { y, m } = isoParts(d.today);

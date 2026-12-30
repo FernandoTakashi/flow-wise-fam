@@ -164,7 +164,8 @@ interface FinanceApi {
   recurrenceOccurrences(month: number, year: number): OccurrenceView[];
   /** os meses que passaram, o atual e os próximos `horizon` */
   timeline(horizon: number): core.TimelineMonth[];
-  everydaySpend(): core.EverydaySpend;
+  /** quanto ainda dá para gastar no mês, contando tudo que já se sabe; null = mês que passou */
+  available(month: number, year: number): core.Available | null;
   spendByMember(month: number, year: number): MemberSpend[];
   jointSpendCents(month: number, year: number): number;
   /** gasto do mês sem ninguém definido em "quem gastou" */
@@ -760,7 +761,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     (month: number, year: number) => core.isPeriodLocked(periodLocks, month, year), [periodLocks],
   );
   const timeline = useCallback((horizon: number) => core.timeline(data, horizon), [data]);
-  const everydaySpend = useCallback(() => core.everydaySpend(data), [data]);
+  const available = useCallback((month: number, year: number) => core.available(data, month, year), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
   const advice = useCallback(() => core.advice(data), [data]);
   const othersBalances = useCallback(() => core.othersBalances(data), [data]);
@@ -781,7 +782,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     categoryName, memberName, accountName,
     accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents, cardNow, cashAhead,
     invoiceView, recurrenceOccurrences, amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor,
-    timeline, everydaySpend,
+    timeline, available,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
     totalInvestedCents, budgetSummary, advice, looseSpending,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,

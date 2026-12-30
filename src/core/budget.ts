@@ -1,7 +1,7 @@
 // Orçamento 50/30/20 sem classificar nada: conta fixa é o que está em Contas fixas, o resto
 // é dia a dia. Contas fixas até metade das entradas fixas; do que entrou no mês, dia a dia até 30%
 // e 20% pra guardar. Cada
-// categoria se compara com o próprio normal; limite só existe se a pessoa quiser pôr um.
+// categoria mostra o gasto real, sem média; limite só existe se a pessoa quiser pôr um.
 import { computeInvoiceView } from './invoices';
 import { recurrenceOccurrences } from './recurrences';
 import { theirPart } from './others';
@@ -9,14 +9,10 @@ import { incomeTx, spendTx } from './spending';
 import type { Transaction } from '@/types';
 import type { FinanceData, UUID } from './types';
 
-const NORMAL_MONTHS = 3;
 /** teto das contas fixas (sobre as entradas fixas), teto do dia a dia e o que guardar (sobre tudo que entrou) */
 export const FIXED_SHARE = 0.5;
 export const EVERYDAY_SHARE = 0.3;
 export const SAVE_SHARE = 0.2;
-/** passar do normal por menos que isso não é notícia */
-const OVER_MIN_CENTS = 5000;
-const OVER_MIN_SHARE = 0.1;
 
 export interface BudgetRow {
   /** null = gasto sem categoria */
@@ -27,9 +23,7 @@ export interface BudgetRow {
   fixedCents: number;
   /** só quando a pessoa pôs um limite */
   limitCents: number | null;
-  /** média dos últimos meses com movimento; null = ainda não há mês anterior */
-  normalCents: number | null;
-  /** quanto passou do limite ou, sem limite, do normal (0 = não passou) */
+  /** quanto passou do limite (0 = não passou ou não há limite) */
   overCents: number;
 }
 
@@ -131,22 +125,15 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
     s + Math.max(0, v.totalCents - v.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0))), 0);
   const everyday = sum(spent.filter((t) => !isFixed(t))) + undetailed;
 
-  // meses sem nenhum gasto (antes de conectar o banco) não puxam o normal pra baixo
-  const past = Array.from({ length: NORMAL_MONTHS }, (_, i) => new Date(year, month - 1 - i, 1))
-    .map((dt) => spend.filter(inMonth(dt.getMonth(), dt.getFullYear()))).filter((list) => list.length > 0);
   const limits = new Map(d.categoryBudgets.map((b) => [b.categoryId, b.amountCents]));
   const row = (categoryId: UUID | null, name: string): BudgetRow => {
-    const of = (list: Transaction[]) => list.filter((t) => (t.categoryId ?? null) === categoryId);
-    const mine = of(spent);
+    const mine = spent.filter((t) => (t.categoryId ?? null) === categoryId);
     const spentCents = Math.max(0, sum(mine));
     const limitCents = (categoryId && limits.get(categoryId)) || null;
-    const normalCents = past.length > 0 ? Math.max(0, Math.round(past.reduce((s, list) => s + sum(of(list)), 0) / past.length)) : null;
-    const extra = limitCents != null ? spentCents - limitCents : normalCents != null ? spentCents - normalCents : 0;
-    const news = limitCents != null || extra >= Math.max(OVER_MIN_CENTS, (normalCents ?? 0) * OVER_MIN_SHARE);
     return {
-      categoryId, name, spentCents, limitCents, normalCents,
+      categoryId, name, spentCents, limitCents,
       fixedCents: Math.min(spentCents, Math.max(0, sum(mine.filter(isFixed)))),
-      overCents: news ? Math.max(0, extra) : 0,
+      overCents: limitCents != null ? Math.max(0, spentCents - limitCents) : 0,
     };
   };
   const used = new Set(spent.map((t) => t.categoryId ?? null));

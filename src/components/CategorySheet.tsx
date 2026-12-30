@@ -20,7 +20,7 @@ export interface CategoryRef { id: string | null; name: string }
 const MONTHS = 5;
 const CHART = 104;
 const PLACES = 4;
-/** o limite sugerido fica um pouco abaixo do costume */
+/** o limite sugerido fica um pouco abaixo do último mês com gasto */
 const TRIM = 0.9;
 const whole = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 
@@ -49,8 +49,8 @@ function Detail({ category, month, year, onClose }: { category: CategoryRef; mon
     .filter((t) => (t.categoryId ?? null) === category.id && t.refMonth === month + 1 && t.refYear === year)).slice(0, PLACES), [transactions, accounts, category.id, month, year]);
   // só em "Outros" e "Sem categoria" sobra gasto que o app não reconheceu
   const loose = looseSpending(month, year).filter((g) => g.txs.some((t) => (t.categoryId ?? null) === category.id));
-  const before = history.slice(0, -1).filter((h) => h.cents > 0);
-  const suggested = before.length > 0 ? Math.round((before.reduce((s, h) => s + h.cents, 0) / before.length) * TRIM / 1000) * 1000 : 0;
+  const before = history.slice(0, -1).reverse().find((h) => h.cents > 0);
+  const suggested = before ? Math.round((before.cents * TRIM) / 1000) * 1000 : 0;
 
   const save = async () => {
     const id = category.id!;
@@ -91,13 +91,13 @@ function Detail({ category, month, year, onClose }: { category: CategoryRef; mon
         </div>
       )}
       {category.id && (
-        <Field label="Limite por mês" hint="Opcional. Sem limite, o Orçamento compara com o que você costuma gastar.">
+        <Field label="Limite por mês" hint="Opcional. Com um limite, o Orçamento avisa quando passar.">
           <MoneyInput valueCents={limit} onChangeCents={setLimit} />
         </Field>
       )}
-      {category.id && suggested > 0 && limit === 0 && (
+      {category.id && before && suggested > 0 && limit === 0 && (
         <button type="button" onClick={() => setLimit(suggested)} className="-mt-3 block min-h-[44px] text-left font-semibold underline underline-offset-4">
-          Usar {formatBRL(suggested)}, 10% menos que o costume
+          Usar {formatBRL(suggested)}, 10% menos que em {MONTHS_PT[before.month].toLowerCase()}
         </button>
       )}
       <div className="grid gap-2.5">

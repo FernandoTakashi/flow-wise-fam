@@ -46,19 +46,17 @@ const LATE_INCOME_DAYS = 5;
 /** O que ainda vai sair pela fatura: o que falta pagar + os fixos que ainda caem nela. */
 export const invoiceLeftCents = (v: InvoiceView): number => v.dueCents + v.projectedCents - v.postedCents;
 
-/**
- * Anda dia a dia a partir do saldo de hoje e acha o ponto mais apertado antes de o
- * dinheiro voltar a entrar. Não depende do mês em que cada conta é classificada.
- */
-export function cashAhead(d: FinanceData): CashAhead {
+/** O saldo de hoje e tudo que já se sabe que entra ou sai até `until`, em ordem. */
+export function cashPath(d: FinanceData, until: string): { startCents: number; heldCents: number; events: CashEvent[] } {
   const { y, m } = isoParts(d.today);
-  const until = addDaysISO(d.today, HORIZON_DAYS);
+  const end = isoParts(until);
   const events: CashEvent[] = [];
   const add = (e: Omit<CashEvent, 'key' | 'late'>) => {
     if (e.cents !== 0 && e.dateISO <= until) events.push({ ...e, key: `${e.source}:${e.id}:${e.dateISO}`, late: e.dateISO < d.today });
   };
 
-  for (let o = -2; o <= 2; o += 1) {
+  // a fatura de um mês pode vencer no seguinte
+  for (let o = -2; o <= (end.y - y) * 12 + end.m - m + 1; o += 1) {
     const ref = new Date(y, m + o, 1);
     const month = ref.getMonth(); const year = ref.getFullYear();
     for (const card of cards(d)) {
@@ -88,7 +86,15 @@ export function cashAhead(d: FinanceData): CashAhead {
   events.sort((a, b) => a.dateISO.localeCompare(b.dateISO) || a.cents - b.cents);
 
   const held = heldCents(d);
-  const startCents = cashBalanceCents(d) - held;
+  return { startCents: cashBalanceCents(d) - held, heldCents: held, events };
+}
+
+/**
+ * Anda dia a dia a partir do saldo de hoje e acha o ponto mais apertado antes de o
+ * dinheiro voltar a entrar. Não depende do mês em que cada conta é classificada.
+ */
+export function cashAhead(d: FinanceData): CashAhead {
+  const { startCents, heldCents: held, events } = cashPath(d, addDaysISO(d.today, HORIZON_DAYS));
   let balance = startCents;
   let freeCents = startCents;
   let tightest = 0;

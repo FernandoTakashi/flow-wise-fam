@@ -2,7 +2,8 @@
 // então isto vira um arquivo só em api/_lib/core.generated.js (`npm run build:core`).
 export { accountLabel } from './banks';
 export { accountBalanceCents, cards, spendingAccounts } from './balances';
-export { advice, perDayText } from './advice';
+export { advice } from './advice';
+export { available, availableText } from './available';
 export { cashAhead } from './cashAhead';
 export { categoriesFor, looseCents, looseSpending } from './places';
 export { computeBudget } from './budget';

@@ -152,18 +152,9 @@ describe('computeBudget', () => {
     expect([250000, 300000, 450000].map(room)).toEqual([150000, 100000, 0]);
   });
 
-  it('o normal é a média dos últimos três meses e ignora mês sem dado nenhum', () => {
-    const d = base({
-      categories: [cat({ id: 'mercado' }), cat({ id: 'lazer' })],
-      transactions: [
-        tx({ categoryId: 'mercado', amountCents: 30000, refMonth: 5 }), tx({ categoryId: 'mercado', amountCents: 50000, refMonth: 4 }),
-        tx({ categoryId: 'mercado', amountCents: 43000 }), tx({ categoryId: 'lazer', amountCents: 20000 }),
-      ],
-    });
-    const [mercado, lazer] = computeBudget(d, 5, 2026).rows;
-    // passou só R$ 30 do normal: não é notícia
-    expect(mercado).toMatchObject({ normalCents: 40000, overCents: 0 });
-    expect(lazer).toMatchObject({ normalCents: 0, overCents: 20000 });
+  it('sem limite, mostra só o gasto real, sem comparar com outros meses', () => {
+    const d = base({ categories: [cat({ id: 'lazer' })], transactions: [tx({ categoryId: 'lazer', amountCents: 10000, refMonth: 5 }), tx({ categoryId: 'lazer', amountCents: 90000 })] });
+    expect(computeBudget(d, 5, 2026).rows[0]).toMatchObject({ spentCents: 90000, limitCents: null, overCents: 0 });
   });
 
   it('com limite, vale o limite: qualquer valor acima conta, e sem gasto a categoria aparece', () => {

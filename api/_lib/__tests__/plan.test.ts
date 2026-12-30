@@ -26,7 +26,7 @@ const setup = (transactions: Row[]) => {
     categories: [[OUTROS, 'Outros'], [SAUDE, 'Saúde'], [COMPRAS, 'Compras'], [SALARIO, 'Salário', 'income']]
       .map(([id, name, kind = 'expense']) => ({ id, wallet_id: W, name, kind, archived: false })),
     transactions: [tx({ kind: 'income', amount_cents: 1000000, category_id: SALARIO, description: 'Salário' }), ...transactions],
-    recurrences: [{ id: 'alu', wallet_id: W, description: 'Aluguel', kind: 'expense', amount_cents: 200000, day: 20, start_date: '2026-01-01', end_date: null, active: true, frequency: 'monthly' }],
+    recurrences: [{ id: 'sal', wallet_id: W, description: 'Salário', kind: 'income', amount_cents: 1000000, day: 5, start_date: '2026-07-01', end_date: null, active: true, frequency: 'monthly' }, { id: 'alu', wallet_id: W, description: 'Aluguel', kind: 'expense', amount_cents: 200000, day: 20, start_date: '2026-01-01', end_date: null, active: true, frequency: 'monthly' }],
     notification_log: [],
   };
 };
@@ -97,6 +97,14 @@ describe('avisos por conta própria', () => {
     tables.transactions.push(tx({ amount_cents: 100000 }));
     expect((await run('2026-06-12')).map((m) => m.text)).toEqual([expect.stringContaining('passou do teto')]);
     expect(await run('2026-06-13')).toEqual([]);
+  });
+
+  it('avisa quando o dinheiro das contas já está comprometido, mesmo dentro do orçamento', async () => {
+    setup([tx({ amount_cents: 100000 })]);
+    tables.accounts[0].opening_balance_cents = -800000;
+    const [m] = await run('2026-06-10');
+    expect(m.text).toContain('já está todo comprometido');
+    expect((await buildWalletContext(W, '2026-06-10')).orcamento.aindaPodeGastar).toContain('-');
   });
 
   it('segunda-feira vai só o resumo, uma vez, mesmo com o teto estourado', async () => {

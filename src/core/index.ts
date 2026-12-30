@@ -3,7 +3,7 @@
 export type {
   FinanceData, OccurrenceView, InvoiceRow, InvoiceView, InvoicePhase, MemberSpend, MonthSummary, UUID,
 } from './types';
-export type { EverydaySpend, ProjectionRow } from './projection';
+export type { ProjectionRow } from './projection';
 export type { BudgetRow, BudgetSummary } from './budget';
 
 export {
@@ -17,9 +17,11 @@ export { recurrenceOccurrences } from './recurrences';
 export { amountSuggestion, endOfFixo, fixoCandidates, fixoQuestions, openFixosFor } from './fixos';
 export type { AmountSuggestion, FixoQuestion } from './fixos';
 export { monthSummary } from './summary';
+export { available, availableText } from './available';
+export type { Available } from './available';
 export { cashAhead } from './cashAhead';
 export type { CashAhead, CashEvent } from './cashAhead';
-export { everydaySpend, projection } from './projection';
+export { projection } from './projection';
 export { timeline } from './timeline';
 export type { TimelineMonth } from './timeline';
 export {

@@ -3,7 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { accountLabel, bankKey, type InvoiceView, type TimelineMonth } from '@/core';
+import { accountLabel, availableText, bankKey, type InvoiceView, type TimelineMonth } from '@/core';
 import { BigMoney } from '@/components/BigMoney';
 import { InvoiceDetail } from '@/components/bank/InvoiceDetail';
 import { invoiceWhen } from '@/components/bank/names';
@@ -44,7 +44,7 @@ function Timeline({ months, start, onMonth }: {
   const title = months[index];
   const net = m.inCents - m.outCents;
   const verb = m.when === 'past' ? (net < 0 ? 'Faltou' : 'Sobrou')
-    : `${m.when === 'now' ? 'Vai' : 'Deve'} ${net < 0 ? 'faltar' : 'sobrar'}`;
+    : m.when === 'now' ? `Vai ${net < 0 ? 'faltar' : 'sobrar'}` : net < 0 ? 'Já falta' : 'Sobra antes de compras novas';
   const link = (tipo: string) => `/extrato?mes=${year}-${String(month + 1).padStart(2, '0')}&tipo=${tipo}`;
 
   return (
@@ -59,15 +59,16 @@ function Timeline({ months, start, onMonth }: {
           <p className="mt-5 font-semibold">{verb}{isPeriodLocked(month, year) && <span className="font-medium text-muted-foreground">, mês fechado</span>}</p>
           <BigMoney cents={net} className={cn(net < 0 && 'text-primary')} />
           <div className="mt-4 flex gap-7">
-            <Flow to={m.when === 'future' ? undefined : link('entrada')} color="bg-good" label={m.when === 'past' ? 'Entrou' : m.when === 'now' ? 'Entra' : 'Deve entrar'} cents={m.inCents} />
-            <Flow to={m.when === 'future' ? undefined : link('saida')} color="bg-primary" label={m.when === 'past' ? 'Saiu' : m.when === 'now' ? 'Sai' : 'Deve sair'} cents={m.outCents} />
+            <Flow to={m.when === 'future' ? undefined : link('entrada')} color="bg-good" label={m.when === 'past' ? 'Entrou' : m.when === 'now' ? 'Entra' : 'Vai entrar'} cents={m.inCents} />
+            <Flow to={m.when === 'future' ? undefined : link('saida')} color="bg-primary" label={m.when === 'past' ? 'Saiu' : m.when === 'now' ? 'Sai' : 'Já vai sair'} cents={m.outCents} />
           </div>
           {m.when === 'now' && <p className="mt-3 text-[15px] text-muted-foreground">Já com o que ainda falta entrar e sair.</p>}
           {m.cashEndCents != null && (
             <p className="mt-3 text-[15px] text-muted-foreground">
-              Nesse ritmo, as contas terminam {MONTHS_PT[month].toLowerCase()} com <span className={cn('whitespace-nowrap font-semibold', m.cashEndCents < 0 ? 'text-bad' : 'text-foreground')}>{formatBRL(m.cashEndCents)}</span>.
+              Só com o que já se sabe, as contas terminam {MONTHS_PT[month].toLowerCase()} com <span className={cn('whitespace-nowrap font-semibold', m.cashEndCents < 0 ? 'text-bad' : 'text-foreground')}>{formatBRL(m.cashEndCents)}</span>.
             </p>
           )}
+          {m.when === 'future' && <CanSpend month={month} year={year} />}
           <Invoices month={month} year={year} future={m.when === 'future'} />
         </div>
         <div className="lg:-mt-5">
@@ -176,26 +177,35 @@ function Bar({ name, cents, top, tone = 'bg-ink' }: { name: string; cents: numbe
   );
 }
 
-/** Mês que ainda não chegou: de onde sai o gasto previsto. */
+/** Mês que ainda não chegou: quanto dá para gastar nele, pelo dinheiro e pelo orçamento. */
+function CanSpend({ month, year }: { month: number; year: number }) {
+  const { available, today } = useFinance();
+  const can = useMemo(() => available(month, year), [available, month, year]);
+  if (!can || (can.cashCents === null && can.planCents === null)) return null;
+  const say = availableText(can, today, true);
+  return (
+    <Link to="/orcamento" className="mt-5 flex items-center gap-2 border-y border-border py-4 active:opacity-60">
+      <span className="min-w-0 flex-1">
+        <span className={cn('block font-semibold', !say.ok && 'text-bad')}>{say.title}</span>
+        <span className="mt-0.5 block text-[15px] text-muted-foreground">{say.text}</span>
+      </span>
+      <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />
+    </Link>
+  );
+}
+
+/** Mês que ainda não chegou: o que já se sabe que vai sair. */
 function Expected({ m }: { m: TimelineMonth }) {
-  const { everydaySpend } = useFinance();
   const invoices = useMonthInvoices(m.month, m.year).reduce((s, x) => s + x.oursCents, 0);
-  const spend = everydaySpend();
-  const everyday = spend.cardCents + spend.accountCents;
-  const fixed = Math.max(0, m.outCents - invoices - everyday);
   const parts = [
-    { name: 'Dia a dia', cents: everyday }, { name: 'Faturas já conhecidas', cents: invoices }, { name: 'Fixos na conta', cents: fixed },
+    { name: 'Faturas já conhecidas', cents: invoices }, { name: 'Fixos na conta', cents: Math.max(0, m.outCents - invoices) },
   ].filter((p) => p.cents > 0).sort((a, b) => b.cents - a.cents);
   if (parts.length === 0) return null;
   return (
     <section>
-      <H2>Gasto esperado</H2>
+      <H2>Já comprometido</H2>
       {parts.map((p) => <Bar key={p.name} name={p.name} cents={p.cents} top={parts[0].cents} />)}
-      {spend.months > 0 && (
-        <p className="mt-2 text-[15px] text-muted-foreground">
-          O dia a dia é a média {spend.months > 1 ? `dos últimos ${spend.months} meses` : 'do último mês'}, sem fixos nem parcelas.
-        </p>
-      )}
+      <p className="mt-2 text-[15px] text-muted-foreground">Compra nova só entra aqui depois de feita.</p>
     </section>
   );
 }

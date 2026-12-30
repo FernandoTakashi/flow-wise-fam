@@ -105,12 +105,13 @@ describe('advice', () => {
     expect(kinds({ ...d, today: '2026-06-10' })).not.toContain('next');
   });
 
-  it('aponta a categoria fora do costume e o lugar que mais pesou, mas não Outros', () => {
-    const month = (refMonth: number, categoryId: string, amountCents: number) => tx({ refMonth, categoryId, amountCents, description: 'Loja Grande' });
-    const d = base({ transactions: [month(5, 'com', 20000), month(5, 'out', 20000), month(6, 'com', 90000), month(6, 'out', 90000)] });
+  it('sem dinheiro para gastar, aponta as maiores categorias e o lugar que mais pesou, mas não Outros', () => {
+    const month = (categoryId: string, amountCents: number) => tx({ categoryId, amountCents, description: 'Loja Grande' });
+    const d = base({ transactions: [month('com', 290000), month('out', 90000)] });
     const list = advice(d).filter((x) => x.kind === 'category');
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ category: { id: 'com' }, text: expect.stringContaining('Loja Grande') });
+    expect(list[0]).toMatchObject({ category: { id: 'com' }, title: expect.stringContaining('2.900,00'), text: expect.stringContaining('Loja Grande') });
+    expect(kinds(base({ transactions: [month('com', 90000)] }))).not.toContain('category');
   });
 
   it('junta compras pequenas e repetidas do mesmo lugar', () => {

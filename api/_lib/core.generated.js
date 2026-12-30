@@ -79,6 +79,11 @@ var parseISO = (iso) => {
   const { y, m, d } = isoParts(iso);
   return new Date(y, m, d);
 };
+var MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+var formatDayMonthShort = (iso) => {
+  const { m, d } = isoParts(iso);
+  return `${d} ${MONTHS_SHORT[m]}`;
+};
 var addDaysISO = (iso, days) => {
   const { y, m, d } = isoParts(iso);
   return toISO(new Date(y, m, d + days));
@@ -365,12 +370,9 @@ function spendTx(transactions, accounts) {
 }
 
 // src/core/budget.ts
-var NORMAL_MONTHS = 3;
 var FIXED_SHARE = 0.5;
 var EVERYDAY_SHARE = 0.3;
 var SAVE_SHARE = 0.2;
-var OVER_MIN_CENTS = 5e3;
-var OVER_MIN_SHARE = 0.1;
 var inMonth = (month, year) => (t) => t.refMonth === month + 1 && t.refYear === year;
 var sum = (list2) => list2.reduce((s, t) => s + t.amountCents, 0);
 function fixedIncomeCents(d, month, year) {
@@ -410,24 +412,18 @@ function computeBudget(d, month, year) {
   const saveTarget = d.saveGoalCents ?? suggestedSave;
   const undetailed = invoices.reduce((s, v) => s + Math.max(0, v.totalCents - v.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0)), 0);
   const everyday = sum(spent.filter((t) => !isFixed(t))) + undetailed;
-  const past = Array.from({ length: NORMAL_MONTHS }, (_, i) => new Date(year, month - 1 - i, 1)).map((dt) => spend.filter(inMonth(dt.getMonth(), dt.getFullYear()))).filter((list2) => list2.length > 0);
   const limits = new Map(d.categoryBudgets.map((b) => [b.categoryId, b.amountCents]));
   const row = (categoryId, name) => {
-    const of = (list2) => list2.filter((t) => (t.categoryId ?? null) === categoryId);
-    const mine = of(spent);
+    const mine = spent.filter((t) => (t.categoryId ?? null) === categoryId);
     const spentCents = Math.max(0, sum(mine));
     const limitCents = categoryId && limits.get(categoryId) || null;
-    const normalCents = past.length > 0 ? Math.max(0, Math.round(past.reduce((s, list2) => s + sum(of(list2)), 0) / past.length)) : null;
-    const extra = limitCents != null ? spentCents - limitCents : normalCents != null ? spentCents - normalCents : 0;
-    const news = limitCents != null || extra >= Math.max(OVER_MIN_CENTS, (normalCents ?? 0) * OVER_MIN_SHARE);
     return {
       categoryId,
       name,
       spentCents,
       limitCents,
-      normalCents,
       fixedCents: Math.min(spentCents, Math.max(0, sum(mine.filter(isFixed)))),
-      overCents: news ? Math.max(0, extra) : 0
+      overCents: limitCents != null ? Math.max(0, spentCents - limitCents) : 0
     };
   };
   const used = new Set(spent.map((t) => t.categoryId ?? null));
@@ -452,6 +448,215 @@ function computeBudget(d, month, year) {
     investedThisMonthCents: investedCents(d, month, year),
     rows
   };
+}
+
+// src/core/othersBalance.ts
+function invoiceShare(d, cardId, view) {
+  const user = d.accounts.find((a) => a.id === cardId)?.otherPersonId ?? null;
+  const byPerson = /* @__PURE__ */ new Map();
+  const mine = d.transactions.filter((t) => t.accountId === cardId && (t.otherPersonId || t.otherCents === 0));
+  if (!user && mine.length === 0) return { byPerson, theirCents: 0, theirProjectedCents: 0 };
+  const marked = new Map(mine.map((t) => [t.id, t]));
+  const part = theirPart([]);
+  let notUsers = 0;
+  for (const r of view.rows) {
+    if (r.key.startsWith("proj:")) continue;
+    const t = marked.get(r.key.replace(/^parc:/, ""));
+    if (!t) continue;
+    const sign = r.amountCents < 0 ? -1 : 1;
+    const theirs = part(t);
+    if (theirs?.personId === user) {
+      notUsers += r.amountCents - sign * theirs.cents;
+      continue;
+    }
+    if (theirs) byPerson.set(theirs.personId, (byPerson.get(theirs.personId) ?? 0) + sign * theirs.cents);
+    notUsers += r.amountCents;
+  }
+  if (user) byPerson.set(user, view.totalCents - notUsers);
+  const theirCents = [...byPerson.values()].reduce((s, v) => s + v, 0);
+  return { byPerson, theirCents, theirProjectedCents: theirCents + (user ? view.projectedCents - view.postedCents : 0) };
+}
+function othersBalances(d) {
+  const people = (d.otherPeople ?? []).filter((p) => !p.archived);
+  if (people.length === 0) return [];
+  const part = theirPart(d.accounts);
+  const accountOf = new Map(d.accounts.map((a) => [a.id, a]));
+  const views = /* @__PURE__ */ new Map();
+  const marked = new Map(d.transactions.filter((t) => t.otherPersonId).map((t) => [t.id, t]));
+  const markedCards = new Set([...marked.values()].map((t) => t.accountId));
+  const viewOf = (cardId, refMonth, refYear) => {
+    const key = `${cardId}|${refYear}|${refMonth}`;
+    const v = views.get(key) ?? computeInvoiceView(d, cardId, refMonth - 1, refYear);
+    views.set(key, v);
+    return v;
+  };
+  return people.map((person) => {
+    const theirCards = d.accounts.filter((a) => a.kind === "card" && a.otherPersonId === person.id);
+    const entries = [];
+    for (const card of theirCards) {
+      for (const inv of d.invoices.filter((i) => i.accountId === card.id)) {
+        const view = viewOf(card.id, inv.refMonth, inv.refYear);
+        if (view.dueISO < person.since || view.phase === "upcoming") continue;
+        const cents2 = invoiceShare(d, card.id, view).byPerson.get(person.id) ?? 0;
+        if (cents2 !== 0) entries.push({ key: `fatura:${inv.id}`, kind: "invoice", id: card.id, dateISO: view.dueISO, cents: -cents2, view });
+      }
+    }
+    for (const card of d.accounts.filter((a) => a.kind === "card" && a.otherPersonId !== person.id && markedCards.has(a.id))) {
+      for (const inv of d.invoices.filter((i) => i.accountId === card.id)) {
+        const view = viewOf(card.id, inv.refMonth, inv.refYear);
+        if (view.dueISO < person.since || view.phase === "upcoming") continue;
+        for (const r of view.rows) {
+          const listed = marked.get(r.key);
+          const t = listed ?? marked.get(r.key.replace(/^parc:/, ""));
+          const theirs = t && part(t);
+          if (!t || theirs?.personId !== person.id || theirs.cents === 0) continue;
+          entries.push({
+            key: listed ? t.id : `${inv.id}:${r.key}`,
+            kind: "tx",
+            id: t.id,
+            dateISO: r.dateISO,
+            cents: r.amountCents < 0 ? theirs.cents : -theirs.cents,
+            tx: listed ?? { ...t, date: r.dateISO, installmentNo: r.installmentNo }
+          });
+        }
+      }
+    }
+    for (const t of d.transactions) {
+      const theirs = part(t);
+      const account = accountOf.get(t.accountId);
+      if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.kind === "card" || t.date < person.since || t.status !== "cleared" || t.date > d.today) continue;
+      entries.push({ key: t.id, kind: "tx", id: t.id, dateISO: t.date, cents: t.kind === "income" ? theirs.cents : -theirs.cents, tx: t });
+    }
+    entries.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+    if (person.openingCents) entries.push({ key: "comeco", kind: "opening", id: person.id, dateISO: person.since, cents: person.openingCents });
+    return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries };
+  });
+}
+var heldCents = (d) => othersBalances(d).reduce((s, b) => s + Math.max(0, b.cents), 0);
+
+// src/core/cashAhead.ts
+var HORIZON_DAYS = 35;
+var LATE_EXPENSE_DAYS = 30;
+var LATE_INCOME_DAYS = 5;
+var invoiceLeftCents = (v) => v.dueCents + v.projectedCents - v.postedCents;
+function cashPath(d, until) {
+  const { y, m } = isoParts(d.today);
+  const end = isoParts(until);
+  const events = [];
+  const add = (e) => {
+    if (e.cents !== 0 && e.dateISO <= until) events.push({ ...e, key: `${e.source}:${e.id}:${e.dateISO}`, late: e.dateISO < d.today });
+  };
+  for (let o = -2; o <= (end.y - y) * 12 + end.m - m + 1; o += 1) {
+    const ref = new Date(y, m + o, 1);
+    const month = ref.getMonth();
+    const year = ref.getFullYear();
+    for (const card of cards(d)) {
+      const v = computeInvoiceView(d, card.id, month, year);
+      add({ source: "invoice", id: card.id, month, year, label: `Fatura ${accountLabel(card)}`, dateISO: v.dueISO, cents: -invoiceLeftCents(v) });
+    }
+    for (const occ of recurrenceOccurrences(d, month, year)) {
+      if (occ.status === "paid" || occ.onCard) continue;
+      const income = occ.recurrence.kind === "income";
+      if (occ.dueDateISO < addDaysISO(d.today, -(income ? LATE_INCOME_DAYS : LATE_EXPENSE_DAYS))) continue;
+      add({
+        source: "fixo",
+        id: occ.recurrence.id,
+        month,
+        year,
+        label: occ.recurrence.description,
+        dateISO: occ.dueDateISO,
+        cents: income ? occ.amountCents : -occ.amountCents
+      });
+    }
+  }
+  const cardIds = new Set(cards(d).map((c) => c.id));
+  for (const t of d.transactions) {
+    if (t.status !== "pending" || t.kind !== "expense" || t.recurrenceId || cardIds.has(t.accountId) || t.date < d.today) continue;
+    add({
+      source: "scheduled",
+      id: t.id,
+      month: t.refMonth - 1,
+      year: t.refYear,
+      label: t.description || "Débito agendado",
+      dateISO: t.date,
+      cents: -t.amountCents
+    });
+  }
+  events.sort((a, b) => a.dateISO.localeCompare(b.dateISO) || a.cents - b.cents);
+  const held = heldCents(d);
+  return { startCents: cashBalanceCents(d) - held, heldCents: held, events };
+}
+function cashAhead(d) {
+  const { startCents, heldCents: held, events } = cashPath(d, addDaysISO(d.today, HORIZON_DAYS));
+  let balance = startCents;
+  let freeCents = startCents;
+  let tightest = 0;
+  events.forEach((e, i) => {
+    balance += e.cents;
+    if (balance < freeCents) {
+      freeCents = balance;
+      tightest = i + 1;
+    }
+  });
+  const next = events.slice(tightest).find((e) => e.cents > 0) ?? null;
+  return {
+    freeCents,
+    startCents,
+    heldCents: held,
+    events: events.slice(0, tightest),
+    next,
+    later: events.slice(tightest).filter((e) => e !== next)
+  };
+}
+
+// src/core/available.ts
+var AHEAD = 3;
+var BACK = 6;
+var lastDayISO = (key) => new Date(Date.UTC(Math.floor(key / 12), key % 12 + 1, 0)).toISOString().slice(0, 10);
+function available(d, month, year, budget) {
+  const { y, m } = isoParts(d.today);
+  const now = y * 12 + m;
+  const at = year * 12 + month;
+  if (at < now) return null;
+  const b = budget ?? computeBudget(d, month, year);
+  const planCents = b.incomeCents > 0 ? b.leftCents : null;
+  let cashCents = null;
+  let tightISO = null;
+  let backISO = null;
+  if (spendingAccounts(d).length > 0) {
+    const from = at === now ? d.today : lastDayISO(at);
+    const { startCents, events } = cashPath(d, lastDayISO(at + BACK + 1));
+    const steps = [{ iso: from, cents: startCents }];
+    for (const e of events) {
+      const last = steps[steps.length - 1];
+      if (e.dateISO < from || at !== now && e.dateISO === from) last.cents += e.cents;
+      else steps.push({ iso: e.dateISO, cents: last.cents + e.cents });
+    }
+    const near = steps.filter((s) => s.iso <= lastDayISO(at + AHEAD));
+    const tight = near.reduce((a, s) => s.cents < a.cents ? s : a);
+    cashCents = tight.cents;
+    tightISO = tight.iso;
+    if (tight.cents <= 0) {
+      for (let i = steps.length - 1; i >= 0 && steps[i].cents > 0; i -= 1) if (steps[i].iso <= lastDayISO(at + BACK)) backISO = steps[i].iso;
+    }
+  }
+  const byCash = cashCents !== null && (planCents === null || cashCents <= 0 || cashCents < planCents);
+  return { cents: byCash ? cashCents : planCents ?? 0, by: byCash ? "cash" : "plan", cashCents, tightISO, backISO, planCents };
+}
+function availableText(a, today, future = false) {
+  const ok = a.cents > 0;
+  const title2 = ok ? `Dá para gastar ${future ? "até" : "mais"} ${formatBRL(a.cents)}` : future ? "Ainda não dá para gastar" : "Não dá para gastar mais";
+  const { cashCents: cash, planCents: plan } = a;
+  if (ok) {
+    return { ok, title: title2, text: a.by === "cash" ? `É o que sobra nas contas depois das contas fixas, faturas e parcelas.${plan !== null ? ` Pelo orçamento caberiam ${formatBRL(plan)}.` : ""}` : `É o que ainda cabe no dia a dia do mês${future ? "" : perDayText(a.cents, today)}.${cash !== null ? ` Nas contas sobram ${formatBRL(cash)}.` : ""}` };
+  }
+  const passed = plan !== null && plan < 0 ? formatBRL(-plan) : null;
+  if (a.by === "plan") {
+    return { ok, title: title2, text: `${passed ? `O dia a dia passou ${passed} do que cabia` : "O dia a dia já usou tudo que cabia"}.${cash !== null ? ` Nas contas ainda sobram ${formatBRL(cash)}, mas gastar agora tira do que é para guardar.` : ""}` };
+  }
+  const short = a.cents < 0 ? `Faltam ${formatBRL(-a.cents)} para as contas fixas, faturas e parcelas até ${formatDayMonthShort(a.tightISO)}.` : "O que há nas contas já está todo comprometido.";
+  const back = a.backISO ? `Sem gasto novo, volta a sobrar em ${formatDayMonthShort(a.backISO)}.` : "Nos próximos meses ainda não volta a sobrar.";
+  return { ok, title: title2, text: `${short} ${back}${passed ? ` O dia a dia também passou ${passed} do que cabia.` : ""}` };
 }
 
 // src/lib/merchant.ts
@@ -628,12 +833,29 @@ function advice(d, budget) {
   const spent = spendTx(d.transactions, d.accounts).filter((t) => t.refMonth === m + 1 && t.refYear === y);
   const everyday = spent.filter((t) => !isFixed(t));
   const out = [];
-  const over = b.incomeCents > 0 && b.leftCents < 0;
+  const can = available(d, m, y, b);
+  const canCents = can?.cents ?? 0;
+  const over = !!can && (can.cashCents !== null || can.planCents !== null) && canCents <= 0;
   if (over || day >= NEXT_FROM_DAY) {
     const at = new Date(y, m + 1, 1);
     const n = computeBudget(d, at.getMonth(), at.getFullYear());
-    if (n.incomeCents > 0 && n.everydayCents > 0) {
-      const name = MONTHS_PT[at.getMonth()];
+    const a = available(d, at.getMonth(), at.getFullYear(), n);
+    const name = MONTHS_PT[at.getMonth()];
+    if (a && a.by === "cash" && a.cents <= 0) {
+      out.push({
+        key: "next",
+        kind: "next",
+        title: `Em ${name.toLowerCase()} ainda não dá para gastar`,
+        text: `Só com o que já se sabe, faltam ${formatBRL(-a.cents)} nas contas em ${formatDayMonthShort(a.tightISO)}. Compra parcelada agora aumenta isso.`
+      });
+    } else if (a && a.by === "cash") {
+      out.push({
+        key: "next",
+        kind: "next",
+        title: `Em ${name.toLowerCase()} dá para gastar até ${formatBRL(a.cents)}`,
+        text: "É o que sobra nas contas depois das contas fixas, faturas e parcelas que já se conhecem."
+      });
+    } else if (n.incomeCents > 0 && n.everydayCents > 0) {
       out.push({
         key: "next",
         kind: "next",
@@ -658,28 +880,29 @@ function advice(d, budget) {
     });
   }
   const lastDay = new Date(y, m + 1, 0).getDate();
-  if (b.leftCents > 0 && day >= PACE_FROM_DAY && day < lastDay) {
+  if (canCents > 0 && day >= PACE_FROM_DAY && day < lastDay) {
     const parcels = everyday.filter((t) => (t.installmentNo ?? 1) > 1).reduce((s, t) => s + t.amountCents, 0) + b.undetailedCents;
     const perDay = Math.max(0, b.everydayCents - parcels) / day;
-    const lasts = day + Math.floor(b.leftCents / Math.max(1, perDay));
+    const lasts = day + Math.floor(canCents / Math.max(1, perDay));
     if (lasts < lastDay) {
       out.push({
         key: "pace",
         kind: "pace",
         title: `Nesse ritmo, o dinheiro do dia a dia acaba dia ${lasts}`,
-        text: `Estão saindo ${formatBRL(Math.round(perDay))} por dia. Para chegar ao fim de ${mes}, o ideal é até ${formatBRL(Math.floor(b.leftCents / (lastDay - day + 1)))}.`
+        text: `Estão saindo ${formatBRL(Math.round(perDay))} por dia. Para chegar ao fim de ${mes}, o ideal é até ${formatBRL(Math.floor(canCents / (lastDay - day + 1)))}.`
       });
     }
   }
-  const loud = b.rows.filter((r) => r.categoryId && r.overCents > 0 && (r.limitCents != null || (r.normalCents ?? 0) > 0) && !/^outros$|assinatura/.test(plain2(r.name).trim()) && r.spentCents > r.fixedCents).sort((a, c) => c.overCents - a.overCents).slice(0, MAX_CATEGORIES);
+  const free = (r) => r.spentCents - r.fixedCents;
+  const loud = b.rows.filter((r) => r.categoryId && (r.overCents > 0 || over && r.limitCents == null) && !/^outros$|assinatura/.test(plain2(r.name).trim()) && free(r) > 0).sort((a, c) => c.overCents - a.overCents || free(c) - free(a)).slice(0, MAX_CATEGORIES);
   for (const r of loud) {
     const top = topPlaces(netOfRefunds(everyday.filter((t) => t.categoryId === r.categoryId)))[0];
     out.push({
       key: `category:${r.categoryId}`,
       kind: "category",
       category: { id: r.categoryId, name: r.name },
-      title: `${r.name}: ${formatBRL(r.overCents)} acima do ${r.limitCents != null ? "limite" : "costume"}`,
-      text: `${r.limitCents != null ? `O limite é ${formatBRL(r.limitCents)}` : `O normal é ${formatBRL(r.normalCents ?? 0)} por mês`}.${top ? ` O que mais pesou foi ${top.name}, ${formatBRL(top.cents)}${top.count > 1 ? ` em ${times(top.count)}` : ""}.` : ""}`
+      title: r.overCents > 0 ? `${r.name}: ${formatBRL(r.overCents)} acima do limite` : `${r.name} levou ${formatBRL(free(r))} do dia a dia`,
+      text: [r.limitCents != null && `O limite é ${formatBRL(r.limitCents)}.`, top ? `O que mais pesou foi ${top.name}, ${formatBRL(top.cents)}${top.count > 1 ? ` em ${times(top.count)}` : ""}.` : r.limitCents == null && "Está entre os maiores gastos do mês."].filter(Boolean).join(" ")
     });
   }
   const small = topPlaces(netOfRefunds(everyday)).find((p) => p.count >= SMALL_COUNT && p.cents >= SMALL_TOTAL_CENTS && p.cents / p.count <= SMALL_CENTS);
@@ -736,162 +959,6 @@ function advice(d, budget) {
     }
   }
   return out;
-}
-
-// src/core/othersBalance.ts
-function invoiceShare(d, cardId, view) {
-  const user = d.accounts.find((a) => a.id === cardId)?.otherPersonId ?? null;
-  const byPerson = /* @__PURE__ */ new Map();
-  const mine = d.transactions.filter((t) => t.accountId === cardId && (t.otherPersonId || t.otherCents === 0));
-  if (!user && mine.length === 0) return { byPerson, theirCents: 0, theirProjectedCents: 0 };
-  const marked = new Map(mine.map((t) => [t.id, t]));
-  const part = theirPart([]);
-  let notUsers = 0;
-  for (const r of view.rows) {
-    if (r.key.startsWith("proj:")) continue;
-    const t = marked.get(r.key.replace(/^parc:/, ""));
-    if (!t) continue;
-    const sign = r.amountCents < 0 ? -1 : 1;
-    const theirs = part(t);
-    if (theirs?.personId === user) {
-      notUsers += r.amountCents - sign * theirs.cents;
-      continue;
-    }
-    if (theirs) byPerson.set(theirs.personId, (byPerson.get(theirs.personId) ?? 0) + sign * theirs.cents);
-    notUsers += r.amountCents;
-  }
-  if (user) byPerson.set(user, view.totalCents - notUsers);
-  const theirCents = [...byPerson.values()].reduce((s, v) => s + v, 0);
-  return { byPerson, theirCents, theirProjectedCents: theirCents + (user ? view.projectedCents - view.postedCents : 0) };
-}
-function othersBalances(d) {
-  const people = (d.otherPeople ?? []).filter((p) => !p.archived);
-  if (people.length === 0) return [];
-  const part = theirPart(d.accounts);
-  const accountOf = new Map(d.accounts.map((a) => [a.id, a]));
-  const views = /* @__PURE__ */ new Map();
-  const marked = new Map(d.transactions.filter((t) => t.otherPersonId).map((t) => [t.id, t]));
-  const markedCards = new Set([...marked.values()].map((t) => t.accountId));
-  const viewOf = (cardId, refMonth, refYear) => {
-    const key = `${cardId}|${refYear}|${refMonth}`;
-    const v = views.get(key) ?? computeInvoiceView(d, cardId, refMonth - 1, refYear);
-    views.set(key, v);
-    return v;
-  };
-  return people.map((person) => {
-    const theirCards = d.accounts.filter((a) => a.kind === "card" && a.otherPersonId === person.id);
-    const entries = [];
-    for (const card of theirCards) {
-      for (const inv of d.invoices.filter((i) => i.accountId === card.id)) {
-        const view = viewOf(card.id, inv.refMonth, inv.refYear);
-        if (view.dueISO < person.since || view.phase === "upcoming") continue;
-        const cents2 = invoiceShare(d, card.id, view).byPerson.get(person.id) ?? 0;
-        if (cents2 !== 0) entries.push({ key: `fatura:${inv.id}`, kind: "invoice", id: card.id, dateISO: view.dueISO, cents: -cents2, view });
-      }
-    }
-    for (const card of d.accounts.filter((a) => a.kind === "card" && a.otherPersonId !== person.id && markedCards.has(a.id))) {
-      for (const inv of d.invoices.filter((i) => i.accountId === card.id)) {
-        const view = viewOf(card.id, inv.refMonth, inv.refYear);
-        if (view.dueISO < person.since || view.phase === "upcoming") continue;
-        for (const r of view.rows) {
-          const listed = marked.get(r.key);
-          const t = listed ?? marked.get(r.key.replace(/^parc:/, ""));
-          const theirs = t && part(t);
-          if (!t || theirs?.personId !== person.id || theirs.cents === 0) continue;
-          entries.push({
-            key: listed ? t.id : `${inv.id}:${r.key}`,
-            kind: "tx",
-            id: t.id,
-            dateISO: r.dateISO,
-            cents: r.amountCents < 0 ? theirs.cents : -theirs.cents,
-            tx: listed ?? { ...t, date: r.dateISO, installmentNo: r.installmentNo }
-          });
-        }
-      }
-    }
-    for (const t of d.transactions) {
-      const theirs = part(t);
-      const account = accountOf.get(t.accountId);
-      if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.kind === "card" || t.date < person.since || t.status !== "cleared" || t.date > d.today) continue;
-      entries.push({ key: t.id, kind: "tx", id: t.id, dateISO: t.date, cents: t.kind === "income" ? theirs.cents : -theirs.cents, tx: t });
-    }
-    entries.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
-    if (person.openingCents) entries.push({ key: "comeco", kind: "opening", id: person.id, dateISO: person.since, cents: person.openingCents });
-    return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries };
-  });
-}
-var heldCents = (d) => othersBalances(d).reduce((s, b) => s + Math.max(0, b.cents), 0);
-
-// src/core/cashAhead.ts
-var HORIZON_DAYS = 35;
-var LATE_EXPENSE_DAYS = 30;
-var LATE_INCOME_DAYS = 5;
-var invoiceLeftCents = (v) => v.dueCents + v.projectedCents - v.postedCents;
-function cashAhead(d) {
-  const { y, m } = isoParts(d.today);
-  const until = addDaysISO(d.today, HORIZON_DAYS);
-  const events = [];
-  const add = (e) => {
-    if (e.cents !== 0 && e.dateISO <= until) events.push({ ...e, key: `${e.source}:${e.id}:${e.dateISO}`, late: e.dateISO < d.today });
-  };
-  for (let o = -2; o <= 2; o += 1) {
-    const ref = new Date(y, m + o, 1);
-    const month = ref.getMonth();
-    const year = ref.getFullYear();
-    for (const card of cards(d)) {
-      const v = computeInvoiceView(d, card.id, month, year);
-      add({ source: "invoice", id: card.id, month, year, label: `Fatura ${accountLabel(card)}`, dateISO: v.dueISO, cents: -invoiceLeftCents(v) });
-    }
-    for (const occ of recurrenceOccurrences(d, month, year)) {
-      if (occ.status === "paid" || occ.onCard) continue;
-      const income = occ.recurrence.kind === "income";
-      if (occ.dueDateISO < addDaysISO(d.today, -(income ? LATE_INCOME_DAYS : LATE_EXPENSE_DAYS))) continue;
-      add({
-        source: "fixo",
-        id: occ.recurrence.id,
-        month,
-        year,
-        label: occ.recurrence.description,
-        dateISO: occ.dueDateISO,
-        cents: income ? occ.amountCents : -occ.amountCents
-      });
-    }
-  }
-  const cardIds = new Set(cards(d).map((c) => c.id));
-  for (const t of d.transactions) {
-    if (t.status !== "pending" || t.kind !== "expense" || t.recurrenceId || cardIds.has(t.accountId) || t.date < d.today) continue;
-    add({
-      source: "scheduled",
-      id: t.id,
-      month: t.refMonth - 1,
-      year: t.refYear,
-      label: t.description || "Débito agendado",
-      dateISO: t.date,
-      cents: -t.amountCents
-    });
-  }
-  events.sort((a, b) => a.dateISO.localeCompare(b.dateISO) || a.cents - b.cents);
-  const held = heldCents(d);
-  const startCents = cashBalanceCents(d) - held;
-  let balance = startCents;
-  let freeCents = startCents;
-  let tightest = 0;
-  events.forEach((e, i) => {
-    balance += e.cents;
-    if (balance < freeCents) {
-      freeCents = balance;
-      tightest = i + 1;
-    }
-  });
-  const next = events.slice(tightest).find((e) => e.cents > 0) ?? null;
-  return {
-    freeCents,
-    startCents,
-    heldCents: held,
-    events: events.slice(0, tightest),
-    next,
-    later: events.slice(tightest).filter((e) => e !== next)
-  };
 }
 
 // src/core/summary.ts
@@ -1115,6 +1182,8 @@ export {
   accountBalanceCents,
   accountLabel,
   advice,
+  available,
+  availableText,
   cards,
   cashAhead,
   categoriesFor,
@@ -1124,7 +1193,6 @@ export {
   looseSpending,
   monthSummary,
   othersBalances,
-  perDayText,
   purchaseKey,
   recurrenceOccurrences,
   spendingAccounts,

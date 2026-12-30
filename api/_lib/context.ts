@@ -1,7 +1,7 @@
 // Retrato compacto da carteira para o "cérebro" do bot (Haiku). Só leitura. Os números saem
 // do mesmo núcleo do app, então o Telegram nunca responde um valor diferente do da tela.
 import {
-  accountBalanceCents, advice, cards, cashAhead, computeBudget, computeInvoiceView, looseSpending, monthSummary, othersBalances,
+  accountBalanceCents, advice, available, cards, cashAhead, computeBudget, computeInvoiceView, looseSpending, monthSummary, othersBalances,
   recurrenceOccurrences, spendingAccounts,
 } from './core.generated.js';
 import { loadFinance, looseTotalText, MES } from './plan.js';
@@ -20,7 +20,7 @@ export interface WalletContext {
   livre: { valor: string; ate: string | null };
   orcamento: {
     renda: string; rendaFixa: string; contasFixas: string; tetoContasFixas: string; diaADia: string; cabeNoDiaADia: string;
-    aindaPodeGastar: string; guardado: string; metaDeGuardar: string;
+    aindaPodeGastar: string; sobraNasContas: string | null; sobraNoOrcamento: string; voltaASobrar: string | null; guardado: string; metaDeGuardar: string;
   };
   gastosPorCategoria: { categoria: string; valor: string }[];
   /** dinheiro de gente de fora que passa pela carteira: não é renda nem gasto daqui */
@@ -42,6 +42,7 @@ export async function buildWalletContext(walletId: string, todayISO: string): Pr
   const month = monthSummary(d, m, y);
   const b = computeBudget(d, m, y);
   const ahead = cashAhead(d);
+  const can = available(d, m, y, b)!;
   const open = recurrenceOccurrences(d, m, y).filter((o) => o.status !== 'paid');
 
   return {
@@ -60,7 +61,7 @@ export async function buildWalletContext(walletId: string, todayISO: string): Pr
     livre: { valor: formatBRL(ahead.freeCents), ate: ahead.next?.dateISO ?? null },
     orcamento: {
       renda: formatBRL(b.incomeCents), rendaFixa: formatBRL(b.fixedBaseCents), contasFixas: formatBRL(b.billsCents), tetoContasFixas: formatBRL(b.fixedCapCents),
-      diaADia: formatBRL(b.everydayCents), cabeNoDiaADia: formatBRL(b.roomCents), aindaPodeGastar: formatBRL(b.leftCents),
+      diaADia: formatBRL(b.everydayCents), cabeNoDiaADia: formatBRL(b.roomCents), aindaPodeGastar: formatBRL(can.cents), sobraNasContas: can.cashCents === null ? null : formatBRL(can.cashCents), sobraNoOrcamento: formatBRL(b.leftCents), voltaASobrar: can.backISO,
       guardado: formatBRL(b.investedThisMonthCents), metaDeGuardar: formatBRL(b.saveTargetCents),
     },
     gastosPorCategoria: b.rows.filter((r) => r.spentCents > 0).map((r) => ({ categoria: r.name, valor: formatBRL(r.spentCents) })),
