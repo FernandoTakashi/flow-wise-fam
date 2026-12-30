@@ -131,9 +131,14 @@ describe('computeBudget', () => {
     expect(m.expenseRealizedCents + m.pendingExpenseCents).toBe(5500);
   });
 
-  it('os 50/30/20 são da renda toda do mês, com a entrada que veio além do salário', () => {
+  it('a entrada além do salário aumenta o dia a dia e o guardar, não o teto das contas fixas', () => {
     const d = base({ recurrences: [salary], transactions: [tx({ kind: 'income', amountCents: 80000 })] });
-    expect(computeBudget(d, 5, 2026)).toMatchObject({ incomeCents: 580000, fixedCapCents: 290000, everydayCapCents: 174000, saveTargetCents: 116000 });
+    expect(computeBudget(d, 5, 2026)).toMatchObject({ incomeCents: 580000, fixedBaseCents: 500000, fixedCapCents: 250000, everydayCapCents: 174000, saveTargetCents: 116000 });
+  });
+
+  it('sem entrada fixa cadastrada, o teto das contas fixas usa o que entrou', () => {
+    const d = base({ transactions: [tx({ kind: 'income', amountCents: 80000 })] });
+    expect(computeBudget(d, 5, 2026)).toMatchObject({ fixedBaseCents: 80000, fixedCapCents: 40000 });
   });
 
   it('a meta escolhida vale no lugar da sugestão, inclusive zero', () => {

@@ -1,5 +1,6 @@
 // Orçamento 50/30/20 sem classificar nada: conta fixa é o que está em Contas fixas, o resto
-// é dia a dia. Contas fixas até metade da renda, dia a dia até 30% e 20% pra guardar. Cada
+// é dia a dia. Contas fixas até metade das entradas fixas; do que entrou no mês, dia a dia até 30%
+// e 20% pra guardar. Cada
 // categoria se compara com o próprio normal; limite só existe se a pessoa quiser pôr um.
 import { computeInvoiceView } from './invoices';
 import { recurrenceOccurrences } from './recurrences';
@@ -9,7 +10,7 @@ import type { Transaction } from '@/types';
 import type { FinanceData, UUID } from './types';
 
 const NORMAL_MONTHS = 3;
-/** partes da renda do mês: teto das contas fixas, teto do dia a dia e o que guardar */
+/** teto das contas fixas (sobre as entradas fixas), teto do dia a dia e o que guardar (sobre tudo que entrou) */
 export const FIXED_SHARE = 0.5;
 export const EVERYDAY_SHARE = 0.3;
 export const SAVE_SHARE = 0.2;
@@ -35,9 +36,10 @@ export interface BudgetRow {
 export interface BudgetSummary {
   /** entradas fixas do mês mais o que entrou além delas */
   incomeCents: number;
-  fixedIncomeCents: number;
+  /** entradas fixas: só elas pagam conta fixa. Sem nenhuma cadastrada, vale o que entrou */
+  fixedBaseCents: number;
   billsCents: number;
-  /** teto das contas fixas: metade da renda */
+  /** teto das contas fixas: metade das entradas fixas */
   fixedCapCents: number;
   /** teto do dia a dia: 30% da renda */
   everydayCapCents: number;
@@ -115,8 +117,8 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
     .filter((o) => o.recurrence.kind === kind && !(kind === 'expense' && o.onCard) && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
   const isFixed = fixedFilter(d);
 
-  const fixedIncome = fixedIncomeCents(d, month, year);
   const income = expected('income') + sum(received.filter(now));
+  const fixedBase = fixedIncomeCents(d, month, year) || income;
   const invoices = d.accounts.filter((a) => a.kind === 'card' && !a.archived && !a.otherPersonId).map((card) => computeInvoiceView(d, card.id, month, year));
   // conta fixa no cartão ainda por vir conta no mês da fatura em que vai cair, não no do vencimento
   const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0);
@@ -156,8 +158,8 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
   const everydayCap = Math.round(income * EVERYDAY_SHARE);
   const room = Math.max(0, Math.min(everydayCap, income - bills - saveTarget));
   return {
-    incomeCents: income, fixedIncomeCents: fixedIncome, billsCents: bills,
-    fixedCapCents: Math.round(income * FIXED_SHARE), everydayCapCents: everydayCap,
+    incomeCents: income, fixedBaseCents: fixedBase, billsCents: bills,
+    fixedCapCents: Math.round(fixedBase * FIXED_SHARE), everydayCapCents: everydayCap,
     saveTargetCents: saveTarget, suggestedSaveCents: suggestedSave,
     roomCents: room, everydayCents: everyday, undetailedCents: undetailed, leftCents: room - everyday,
     investedThisMonthCents: investedCents(d, month, year), rows,

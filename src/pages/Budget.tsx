@@ -1,4 +1,4 @@
-// Orçamento: os três tetos da renda, quanto ainda dá para gastar e o que fazer a respeito.
+// Orçamento: os três tetos do mês, quanto ainda dá para gastar e o que fazer a respeito.
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CircleDashed } from 'lucide-react';
@@ -50,7 +50,10 @@ export default function Budget() {
           <p className="mt-2 max-w-[46ch] text-[15px] text-muted-foreground">{explain(b, when, today)}</p>
           <PlanLines b={b} statement={`/extrato?${ref}&tipo=saida`} onSave={() => setSaving(true)} />
           <Link to={when === 'future' ? '/fixos' : `/extrato?${ref}&tipo=entrada`} className="mt-3 flex min-h-[44px] items-center text-[15px] text-muted-foreground active:opacity-60">
-            <span>As partes são da renda de {mes}: <span className="whitespace-nowrap font-semibold text-foreground underline underline-offset-4">{formatBRL(b.incomeCents)}</span></span>
+            <span>
+              {when === 'future' ? 'Entra' : 'Entrou'} em {mes}: <span className="whitespace-nowrap font-semibold text-foreground underline underline-offset-4">{formatBRL(b.incomeCents)}</span>
+              {b.fixedBaseCents !== b.incomeCents && <>. Só de entradas fixas: <span className="whitespace-nowrap font-semibold text-foreground">{formatBRL(b.fixedBaseCents)}</span></>}
+            </span>
           </Link>
         </>
       ) : (
@@ -78,7 +81,7 @@ export default function Budget() {
 function explain(b: BudgetSummary, when: When, today: string): string {
   const tight = b.roomCents < b.everydayCapCents;
   if (b.roomCents === 0) return 'As contas fixas e o que é para guardar já tomam a renda toda.';
-  const room = tight ? `Cabiam ${formatBRL(b.roomCents)}: as contas fixas e o que é para guardar apertaram os 30%` : `São 30% da renda, ${formatBRL(b.roomCents)}`;
+  const room = tight ? `Cabiam ${formatBRL(b.roomCents)}: as contas fixas e o que é para guardar apertaram os 30%` : `São 30% do que entrou, ${formatBRL(b.roomCents)}`;
   if (when === 'future') return `${room}, menos as parcelas que já se sabe.`;
   return `${room}, menos o que já foi${when === 'now' && b.leftCents > 0 ? perDayText(b.leftCents, today) : ''}.`;
 }

@@ -70,7 +70,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
     }
   }
 
-  // --- contas fixas acima da metade da renda ---
+  // --- contas fixas acima da metade das entradas fixas ---
   if (b.incomeCents > 0 && b.billsCents > b.fixedCapCents) {
     // empréstimo quitado pesou neste mês, mas não há mais o que renegociar
     const paidOff = d.recurrences.filter((r) => r.active && r.kind === 'expense' && r.installmentsTotal
@@ -83,7 +83,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
     const big = d.recurrences.filter((r) => !paidIds.has(r.id) && r.active && r.kind === 'expense' && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today))
       .sort((a, c) => c.amountCents - a.amountCents).slice(0, 2).map((r) => r.description);
     out.push({
-      key: 'bills', kind: 'bills', title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade da renda`,
+      key: 'bills', kind: 'bills', title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade das entradas fixas`,
       text: onlyLoan ? `Foi por causa de ${list(paidNames)}: ${formatBRL(paidCents)} para quitar. Sem isso, elas cabem na metade.`
         : big.length > 0 ? `As que mais pesam: ${list(big)}. Veja se dá para renegociar ou encerrar alguma.` : 'Veja se dá para renegociar ou encerrar alguma.',
     });

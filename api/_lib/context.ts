@@ -19,7 +19,7 @@ export interface WalletContext {
   };
   livre: { valor: string; ate: string | null };
   orcamento: {
-    renda: string; contasFixas: string; tetoContasFixas: string; diaADia: string; cabeNoDiaADia: string;
+    renda: string; rendaFixa: string; contasFixas: string; tetoContasFixas: string; diaADia: string; cabeNoDiaADia: string;
     aindaPodeGastar: string; guardado: string; metaDeGuardar: string;
   };
   gastosPorCategoria: { categoria: string; valor: string }[];
@@ -59,7 +59,7 @@ export async function buildWalletContext(walletId: string, todayISO: string): Pr
     },
     livre: { valor: formatBRL(ahead.freeCents), ate: ahead.next?.dateISO ?? null },
     orcamento: {
-      renda: formatBRL(b.incomeCents), contasFixas: formatBRL(b.billsCents), tetoContasFixas: formatBRL(b.fixedCapCents),
+      renda: formatBRL(b.incomeCents), rendaFixa: formatBRL(b.fixedBaseCents), contasFixas: formatBRL(b.billsCents), tetoContasFixas: formatBRL(b.fixedCapCents),
       diaADia: formatBRL(b.everydayCents), cabeNoDiaADia: formatBRL(b.roomCents), aindaPodeGastar: formatBRL(b.leftCents),
       guardado: formatBRL(b.investedThisMonthCents), metaDeGuardar: formatBRL(b.saveTargetCents),
     },

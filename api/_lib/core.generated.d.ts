@@ -22,7 +22,7 @@ export interface OccurrenceView {
 }
 export interface InvoiceView { status: 'open' | 'closed' | 'paid'; dueCents: number; totalCents: number; dueISO: string }
 export interface BudgetSummary {
-  incomeCents: number; billsCents: number; fixedCapCents: number; everydayCents: number; everydayCapCents: number; roomCents: number;
+  incomeCents: number; fixedBaseCents: number; billsCents: number; fixedCapCents: number; everydayCents: number; everydayCapCents: number; roomCents: number;
   saveTargetCents: number; investedThisMonthCents: number; leftCents: number;
   rows: { categoryId: string | null; name: string; spentCents: number }[];
 }

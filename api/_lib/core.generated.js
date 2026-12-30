@@ -401,8 +401,8 @@ function computeBudget(d, month, year) {
   const real = new Set([...spend, ...received, ...d.transactions.filter(part)].map((t) => t.id));
   const expected = (kind) => recurrenceOccurrences(d, month, year).filter((o) => o.recurrence.kind === kind && !(kind === "expense" && o.onCard) && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
   const isFixed = fixedFilter(d);
-  const fixedIncome = fixedIncomeCents(d, month, year);
   const income = expected("income") + sum(received.filter(now));
+  const fixedBase = fixedIncomeCents(d, month, year) || income;
   const invoices = d.accounts.filter((a) => a.kind === "card" && !a.archived && !a.otherPersonId).map((card) => computeInvoiceView(d, card.id, month, year));
   const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0);
   const bills = expected("expense") + billsOnCard + sum(spent.filter(isFixed));
@@ -439,9 +439,9 @@ function computeBudget(d, month, year) {
   const room = Math.max(0, Math.min(everydayCap, income - bills - saveTarget));
   return {
     incomeCents: income,
-    fixedIncomeCents: fixedIncome,
+    fixedBaseCents: fixedBase,
     billsCents: bills,
-    fixedCapCents: Math.round(income * FIXED_SHARE),
+    fixedCapCents: Math.round(fixedBase * FIXED_SHARE),
     everydayCapCents: everydayCap,
     saveTargetCents: saveTarget,
     suggestedSaveCents: suggestedSave,
@@ -653,7 +653,7 @@ function advice(d, budget) {
     out.push({
       key: "bills",
       kind: "bills",
-      title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade da renda`,
+      title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade das entradas fixas`,
       text: onlyLoan ? `Foi por causa de ${list(paidNames)}: ${formatBRL(paidCents)} para quitar. Sem isso, elas cabem na metade.` : big.length > 0 ? `As que mais pesam: ${list(big)}. Veja se dá para renegociar ou encerrar alguma.` : "Veja se dá para renegociar ou encerrar alguma."
     });
   }

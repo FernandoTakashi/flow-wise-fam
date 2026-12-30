@@ -75,7 +75,7 @@ describe('advice', () => {
     expect(kinds(base({ transactions: [tx({ amountCents: 20000, categoryId: 'com', categoryChosen: true })] }))).toEqual(['save']);
   });
 
-  it('avisa quando as contas fixas passam da metade da renda', () => {
+  it('avisa quando as contas fixas passam da metade das entradas fixas', () => {
     const a = advice(base({ recurrences: [salary, rec({ amountCents: 620000 })] }));
     expect(a[0]).toMatchObject({ kind: 'bills' });
     expect(a[0].title).toContain('1.200,00');

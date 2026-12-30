@@ -41,8 +41,8 @@ export function planMessage(d: FinanceData): BotMessage | null {
   if (b.incomeCents > 0) {
     lines.push(
       spendLine(b, d.today), '',
-      `Contas fixas: <b>${pct(b.billsCents, b.incomeCents)}%</b> da renda, o teto é 50%`,
-      `Dia a dia: <b>${pct(b.everydayCents, b.incomeCents)}%</b>, o teto é 30%`,
+      `Contas fixas: <b>${pct(b.billsCents, b.fixedBaseCents)}%</b> das entradas fixas, o teto é 50%`,
+      `Dia a dia: <b>${pct(b.everydayCents, b.incomeCents)}%</b> do que entrou, o teto é 30%`,
       `Guardado: <b>${pct(b.investedThisMonthCents, b.incomeCents)}%</b>, a meta é ${pct(b.saveTargetCents, b.incomeCents)}%`,
     );
   } else {

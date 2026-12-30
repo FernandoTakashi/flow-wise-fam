@@ -1,21 +1,22 @@
-// Os três tetos da renda: contas fixas até 50%, dia a dia até 30% e 20% para guardar.
+// Os três tetos: contas fixas até 50% das entradas fixas; do que entrou, dia a dia até 30% e 20% para guardar.
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { EVERYDAY_SHARE, FIXED_SHARE, type BudgetSummary } from '@/core';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
-interface Meter { label: string; cents: number; capCents: number; cap: string; over: boolean; share: number }
+interface Meter { label: string; cents: number; capCents: number; cap: string; /** 50% de quê */ of: string; over: boolean; share: number }
 
 const pct = (part: number, whole: number): number => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 function metersOf(b: BudgetSummary): { bills: Meter; everyday: Meter; save: Meter } {
   const saved = Math.max(0, b.investedThisMonthCents);
+  const of = 'do que entrou';
   const share = (cents: number) => pct(cents, b.incomeCents);
   return {
-    bills: { label: 'Contas fixas', cents: b.billsCents, capCents: b.fixedCapCents, cap: `${FIXED_SHARE * 100}%`, over: b.billsCents > b.fixedCapCents, share: share(b.billsCents) },
-    everyday: { label: 'Dia a dia', cents: Math.max(0, b.everydayCents), capCents: b.everydayCapCents, cap: `${EVERYDAY_SHARE * 100}%`, over: b.everydayCents > b.everydayCapCents, share: share(Math.max(0, b.everydayCents)) },
-    save: { label: 'Guardar', cents: saved, capCents: b.saveTargetCents, cap: `${share(b.saveTargetCents)}%`, over: false, share: share(saved) },
+    bills: { label: 'Contas fixas', cents: b.billsCents, capCents: b.fixedCapCents, cap: `${FIXED_SHARE * 100}%`, of: 'das entradas fixas', over: b.billsCents > b.fixedCapCents, share: pct(b.billsCents, b.fixedBaseCents) },
+    everyday: { label: 'Dia a dia', cents: Math.max(0, b.everydayCents), capCents: b.everydayCapCents, cap: `${EVERYDAY_SHARE * 100}%`, of, over: b.everydayCents > b.everydayCapCents, share: share(Math.max(0, b.everydayCents)) },
+    save: { label: 'Guardar', cents: saved, capCents: b.saveTargetCents, cap: `${share(b.saveTargetCents)}%`, of, over: false, share: share(saved) },
   };
 }
 
@@ -59,7 +60,7 @@ function Line({ m, note, to, onClick }: { m: Meter; note: string; to?: string; o
 /** Um embaixo do outro, com valores e quanto falta pra cada teto. */
 export function PlanLines({ b, statement, onSave }: { b: BudgetSummary; statement: string; onSave: () => void }) {
   const { bills, everyday, save } = metersOf(b);
-  const limit = (m: Meter) => (m.over ? `${formatBRL(m.cents - m.capCents)} acima de ${m.cap} da renda, que são ${formatBRL(m.capCents)}` : `${m.share}% da renda, o teto é ${m.cap}, ${formatBRL(m.capCents)}`);
+  const limit = (m: Meter) => (m.over ? `${formatBRL(m.cents - m.capCents)} acima de ${m.cap} ${m.of}, que são ${formatBRL(m.capCents)}` : `${m.share}% ${m.of}, o teto é ${m.cap}, ${formatBRL(m.capCents)}`);
   const missing = b.saveTargetCents - save.cents;
   const goal = missing <= 0 ? `Meta de ${formatBRL(b.saveTargetCents)} cumprida` : `Faltam ${formatBRL(missing)} para a meta de ${save.cap}`;
   return (
