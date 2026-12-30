@@ -3,7 +3,7 @@
 // lista — o app estima as datas dela e soma o que já foi pago adiantado.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listBills, type PluggyBill, type PluggyCreds } from './pluggy.js';
-import { dayOfMonthISO, invoiceRefFromDueMonth } from './shared.js';
+import { invoiceDates, invoiceRefFromDueMonth } from './shared.js';
 
 export interface InvoiceRowDb {
   id: string; ref_month: number; ref_year: number; closing_date: string; due_date: string;
@@ -97,8 +97,7 @@ export function planInvoices({ bills, invoices, payments, spentByInvoice, card, 
         status: paid >= total - TOLERANCE_CENTS ? 'paid' : 'closed',
       });
     } else if (order(inv) > order(last)) {
-      const dueOffset = dueDay > closingDay ? 0 : 1;
-      const due = dayOfMonthISO(inv.ref_year, inv.ref_month - 1 + dueOffset, dueDay);
+      const due = invoiceDates(inv.ref_month, inv.ref_year, closingDay, dueDay).dueDate;
       const closing = addDays(due, -gap);
       const spent = Math.max(0, spentByInvoice.get(inv.id) ?? 0);
       const paid = Math.min(ahead, spent);

@@ -13,7 +13,8 @@ import { formatBRL } from '@/lib/money';
 import { MONTHS_PT, formatDayMonthShort, isoParts } from '@/lib/dates';
 import { cn, SHEET_DIALOG_CLASS } from '@/lib/utils';
 import { Repeat, TrendingUp, Lock } from 'lucide-react';
-import { accountLabel, bankKey } from '@/core';
+import { accountLabel, bankKey, invoiceLeftCents } from '@/core';
+import { FreeMoney } from '@/components/FreeMoney';
 import { AccountTiles } from '@/components/bank/AccountTiles';
 import { BankLogo } from '@/components/bank/BankLogo';
 import { CardWallet } from '@/components/bank/CardWallet';
@@ -48,13 +49,13 @@ export default function Dashboard() {
   );
   const pendingIncomes = useMemo(() => pending.filter((o) => o.recurrence.kind === 'income'), [pending]);
   const openInvoices = useMemo(
-    () => cards.map((card) => {
-      const view = invoiceView(card.id, month, year);
-      // mesmo critério do resumo: o que falta pagar + os fixos que ainda vão cair no cartão
-      const fixedCents = view.projectedCents - view.postedCents;
-      return { card, view, fixedCents, leftCents: view.dueCents + fixedCents };
-    }).filter((x) => x.leftCents > 0),
-    [cards, invoiceView, month, year],
+    // a fatura do mês passado vence no começo deste: enquanto não for paga, continua na lista
+    () => (rel === 'current' ? [new Date(year, month - 1, 1), new Date(year, month, 1)] : [new Date(year, month, 1)])
+      .flatMap((ref) => cards.map((card) => {
+        const view = invoiceView(card.id, ref.getMonth(), ref.getFullYear());
+        return { card, view, fixedCents: view.projectedCents - view.postedCents, leftCents: invoiceLeftCents(view) };
+      })).filter((x) => x.leftCents > 0),
+    [cards, invoiceView, month, year, rel],
   );
   const ranking = useMemo(() => {
     const indiv = spendByMember(month, year)
@@ -72,19 +73,17 @@ export default function Dashboard() {
     + openInvoices.reduce((s, x) => s + x.leftCents, 0);
   const aReceberTotal = pendingIncomes.reduce((s, o) => s + o.amountCents, 0);
 
-  // O hero só faz sentido como "projeção" no mês corrente (saldo de hoje + o que
-  // falta). Em mês passado/futuro vira "resultado" por competência.
+  // Se o dinheiro dá até a próxima entrada é com o FreeMoney; aqui é só o que o mês rendeu e gastou.
   const resultRealized = summary.incomeRealizedCents - summary.expenseRealizedCents;
   const resultExpected = summary.pendingIncomeCents - summary.pendingExpenseCents;
   const hero = rel === 'current'
     ? {
-      label: `${MONTHS_PT[month]} fecha em`,
-      value: summary.projectedBalanceCents,
-      note: `Saldo em caixa depois de quitar tudo o que tem competência em ${mesLower}.`,
+      label: `Resultado de ${mesLower}`,
+      value: resultRealized + resultExpected,
+      note: `Tudo que entrou e saiu em ${mesLower}, já com o que ainda falta. A fatura que vence no começo do mês seguinte conta aqui.`,
       stats: [
-        { label: 'Saldo em caixa', value: summary.cashBalanceCents },
-        { label: 'A receber', value: summary.pendingIncomeCents },
-        { label: 'A pagar', value: summary.pendingExpenseCents },
+        { label: 'Entradas', value: summary.incomeRealizedCents + summary.pendingIncomeCents },
+        { label: 'Saídas', value: summary.expenseRealizedCents + summary.pendingExpenseCents },
       ],
     }
     : rel === 'past'
@@ -158,14 +157,14 @@ export default function Dashboard() {
       </OnboardingTip>
 
       <div className="grid gap-x-14 gap-y-9 pt-2 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[auto_1fr]">
-        <AccountTiles />
+        <div className="space-y-9"><FreeMoney /><AccountTiles /></div>
         <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><CardWallet /></div>
 
         <div className="space-y-9">
           <ListSection title={rel === 'past' ? 'Ficou sem pagar' : 'Falta pagar'} total={aPagarTotal} empty="Nada em aberto.">
             {openInvoices.map(({ card, view, fixedCents, leftCents }) => (
               <PendRow
-                key={card.id}
+                key={`${card.id}-${view.dueISO}`}
                 icon={<BankLogo bank={bankKey(card)} />}
                 bank={bankKey(card)}
                 name={`Fatura ${accountLabel(card)}`}

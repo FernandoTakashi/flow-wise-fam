@@ -47,6 +47,5 @@ export function monthSummary(d: FinanceData, month: number, year: number): Month
     cardBillCents,
     cardOpenCents,
     cashBalanceCents: cashBalance,
-    projectedBalanceCents: cashBalance + pendingIncomeCents - pendingExpenseCents,
   };
 }

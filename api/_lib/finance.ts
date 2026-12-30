@@ -52,10 +52,13 @@ export async function loadWalletBundle(walletId: string): Promise<WalletBundle> 
 }
 
 export function refFor(
-  dateISO: string, account: Pick<AccountRow, 'kind' | 'closing_day'>,
+  dateISO: string, account: Pick<AccountRow, 'kind' | 'closing_day' | 'due_day'>,
   explicit?: { refMonth?: number | null; refYear?: number | null },
 ): { refMonth: number; refYear: number } {
-  if (account.kind === 'card') return resolveInvoiceRef(dateISO, account.closing_day ?? 1);
+  if (account.kind === 'card') {
+    const closing = account.closing_day ?? 1;
+    return resolveInvoiceRef(dateISO, closing, account.due_day ?? closing);
+  }
   if (explicit?.refMonth && explicit?.refYear) return { refMonth: explicit.refMonth, refYear: explicit.refYear };
   const { y, m } = isoParts(dateISO);
   return { refMonth: m + 1, refYear: y };
@@ -65,7 +68,7 @@ export async function ensureInvoice(walletId: string, card: AccountRow, dateISO:
   const db = admin();
   const closing = card.closing_day ?? 1;
   const due = card.due_day ?? closing;
-  const { refMonth, refYear } = resolveInvoiceRef(dateISO, closing);
+  const { refMonth, refYear } = resolveInvoiceRef(dateISO, closing, due);
 
   const found = await db.from('card_invoices').select('id')
     .eq('account_id', card.id).eq('ref_year', refYear).eq('ref_month', refMonth).maybeSingle();
@@ -410,7 +413,7 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
   } else if (patch.dateISO !== undefined || patch.accountId !== undefined) {
     const ref = acc
       ? refFor(nextDate, acc, { refMonth: patch.refMonth, refYear: patch.refYear })
-      : refFor(nextDate, { kind: 'checking', closing_day: null }, { refMonth: patch.refMonth, refYear: patch.refYear });
+      : refFor(nextDate, { kind: 'checking', closing_day: null, due_day: null }, { refMonth: patch.refMonth, refYear: patch.refYear });
     row.ref_month = ref.refMonth;
     row.ref_year = ref.refYear;
   }

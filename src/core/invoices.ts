@@ -9,8 +9,9 @@ export function projectedCardFixos(
   const card = d.accounts.find((a) => a.id === cardId);
   if (!card) return [];
   const closing = card.closingDay ?? 1;
+  const dueDay = card.dueDay ?? closing;
   const out: { recurrence: Recurrence; dueISO: string; amountCents: number }[] = [];
-  for (const offset of [0, -1]) {
+  for (const offset of [1, 0, -1]) {
     const obl = new Date(year, month + offset, 1);
     const oM = obl.getMonth(); const oY = obl.getFullYear();
     const mStart = dayOfMonthISO(oY, oM, 1);
@@ -19,7 +20,7 @@ export function projectedCardFixos(
       if (r.accountId !== cardId || r.kind !== 'expense' || !r.active) continue;
       if (r.startDate > mEnd || (r.endDate && r.endDate < mStart)) continue;
       const dueISO = recurrenceDueISO(oY, oM, r.day);
-      const inv = resolveInvoiceRef(dueISO, closing);
+      const inv = resolveInvoiceRef(dueISO, closing, dueDay);
       if (inv.refMonth !== month + 1 || inv.refYear !== year) continue;
       // já virou lançamento? testa pela âncora da OCORRÊNCIA (oM/oY), não pela
       // competência da fatura — a baixa pode ter caído em outra fatura.

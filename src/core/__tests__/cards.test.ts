@@ -15,10 +15,10 @@ const buy = (cardInvoiceId: string, amountCents: number, refMonth: number, refYe
   id: `${cardInvoiceId}${amountCents}`, walletId: 'w', accountId: 'k', kind: 'expense', amountCents, date: '2026-12-20', refMonth, refYear,
   status: 'cleared', description: '', cardInvoiceId, source: 'import', splits: [],
 } as unknown as Transaction);
-const dez = inv('dez', 12, 2026, { closingDate: '2026-12-03', dueDate: '2026-12-10', status: 'paid', bankTotalCents: 15000, bankPaidCents: 15000 });
-const jan = inv('jan', 1, 2027, { closingDate: '2027-01-03', dueDate: '2027-01-10', bankPaidCents: 0 });
+const dez = inv('dez', 11, 2026, { closingDate: '2026-12-03', dueDate: '2026-12-10', status: 'paid', bankTotalCents: 15000, bankPaidCents: 15000 });
+const jan = inv('jan', 12, 2026, { closingDate: '2027-01-03', dueDate: '2027-01-10', bankPaidCents: 0 });
 const base = (o: Partial<FinanceData>): FinanceData => ({
-  transactions: [buy('dez', 15000, 12, 2026), buy('jan', 9000, 1, 2027)], accounts: [acc({})], categories: [], categoryBudgets: [],
+  transactions: [buy('dez', 15000, 11, 2026), buy('jan', 9000, 12, 2026)], accounts: [acc({})], categories: [], categoryBudgets: [],
   recurrences: [], invoices: [dez, jan], investments: [], members: [], periodLocks: [], settings: null, today: '2026-12-29', ...o,
 });
 
@@ -27,7 +27,7 @@ describe('fatura de hoje', () => {
     const n = cardNow(base({}), 'k');
     expect(n.toPay).toBeNull();
     expect(n.main).toMatchObject({ phase: 'open', totalCents: 9000, dueISO: '2027-01-10' });
-    expect(computeInvoiceView(base({}), 'k', 11, 2026).phase).toBe('paid');
+    expect(computeInvoiceView(base({}), 'k', 10, 2026).phase).toBe('paid');
   });
 
   it('fechada sem pagar vem na frente; passou do vencimento, está vencida', () => {
@@ -38,9 +38,9 @@ describe('fatura de hoje', () => {
 
   it('fecha pela data mesmo antes de o banco publicar, e a seguinte ainda não abriu', () => {
     const d = base({ invoices: [{ ...dez, status: 'open' }, jan], today: '2026-12-03' });
-    expect(computeInvoiceView(d, 'k', 11, 2026).phase).toBe('open');
-    expect(computeInvoiceView(d, 'k', 0, 2027).phase).toBe('upcoming');
-    expect(computeInvoiceView({ ...d, today: '2026-12-04' }, 'k', 11, 2026).phase).toBe('closed');
+    expect(computeInvoiceView(d, 'k', 10, 2026).phase).toBe('open');
+    expect(computeInvoiceView(d, 'k', 11, 2026).phase).toBe('upcoming');
+    expect(computeInvoiceView({ ...d, today: '2026-12-04' }, 'k', 10, 2026).phase).toBe('closed');
   });
 
   it('banco fechou (e já foi paga) antes da data prevista: mostra a nova, não a paga', () => {
@@ -55,14 +55,14 @@ describe('fatura de hoje', () => {
   it('fixo que não caiu na fatura já fechada não soma nela; na aberta soma', () => {
     const fixo = { id: 'r', walletId: 'w', accountId: 'k', kind: 'expense', active: true, amountCents: 700, day: 1, startDate: '2026-11-01', endDate: null, description: '' } as unknown as FinanceData['recurrences'][number];
     const d = base({ recurrences: [fixo] });
-    const paga = computeInvoiceView(d, 'k', 11, 2026);
+    const paga = computeInvoiceView(d, 'k', 10, 2026);
     expect(paga.projectedCents).toBe(paga.postedCents);
-    expect(computeInvoiceView(d, 'k', 0, 2027).projectedCents).toBe(9700);
-    expect(monthSummary(d, 11, 2026).pendingExpenseCents).toBe(0);
+    expect(computeInvoiceView(d, 'k', 11, 2026).projectedCents).toBe(9700);
+    expect(monthSummary(d, 10, 2026).pendingExpenseCents).toBe(0);
   });
 
   it('pagamento adiantado sai do que falta pagar no mês e conta como gasto feito', () => {
-    const s = monthSummary(base({ invoices: [dez, { ...jan, bankPaidCents: 4000 }] }), 0, 2027);
+    const s = monthSummary(base({ invoices: [dez, { ...jan, bankPaidCents: 4000 }] }), 11, 2026);
     expect(s).toMatchObject({ cardBillCents: 9000, cardOpenCents: 5000, expenseRealizedCents: 4000 });
   });
 });

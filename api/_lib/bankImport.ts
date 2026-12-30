@@ -97,9 +97,11 @@ export function mapPluggyTx(
   let invoiceRef: MappedTx['invoiceRef'] = null;
   if (isCard && kind !== 'transfer') {
     const m = /^(\d{4})-(\d{2})/.exec(cc?.billForecastDate ?? '');
+    const closing = account.closing_day ?? 1;
+    const due = account.due_day ?? closing;
     invoiceRef = m
-      ? invoiceRefFromDueMonth(Number(m[2]), Number(m[1]), account.closing_day ?? 1, account.due_day ?? account.closing_day ?? 1)
-      : resolveInvoiceRef(date, account.closing_day ?? 1);
+      ? invoiceRefFromDueMonth(Number(m[2]), Number(m[1]), closing, due)
+      : resolveInvoiceRef(date, closing, due);
   }
   const { y, m } = isoParts(date);
   const ref = invoiceRef ?? { refMonth: m + 1, refYear: y };

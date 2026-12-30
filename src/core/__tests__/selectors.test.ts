@@ -232,7 +232,6 @@ describe('monthSummary', () => {
     expect(s.pendingExpenseCents).toBe(19000);
     // caixa hoje = 100k + 40k - 15k (o pending não entra no saldo) = 125k
     expect(s.cashBalanceCents).toBe(125000);
-    expect(s.projectedBalanceCents).toBe(125000 + 0 - 19000);
   });
 });
 

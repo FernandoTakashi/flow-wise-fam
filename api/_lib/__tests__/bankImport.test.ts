@@ -48,13 +48,15 @@ describe('mapPluggyTx', () => {
     });
   });
 
-  it('cartão: vence no mês seguinte ao fechamento → competência é o mês anterior ao informado', () => {
+  it('cartão: fatura que vence no começo do mês pertence ao mês anterior', () => {
     const ref = (billForecastDate: string, acc: typeof card) =>
       mapPluggyTx(tx({ amount: 10, creditCardMetadata: { billForecastDate } }), acc).invoiceRef;
     expect(ref('2026-12', card)).toEqual({ refMonth: 11, refYear: 2026 });
     expect(ref('2027-01', card)).toEqual({ refMonth: 12, refYear: 2026 });
-    // fecha e vence no mesmo mês: igual ao informado
-    expect(ref('2026-12', visa)).toEqual({ refMonth: 12, refYear: 2026 });
+    // fecha dia 3 e vence dia 10: mesma regra
+    expect(ref('2027-01', visa)).toEqual({ refMonth: 12, refYear: 2026 });
+    // vence depois do dia 14: é do próprio mês
+    expect(ref('2026-12', { ...visa, closing_day: 13, due_day: 20 })).toEqual({ refMonth: 12, refYear: 2026 });
   });
 
   it('cartão: sem previsão de fatura, cai pela data de fechamento', () => {

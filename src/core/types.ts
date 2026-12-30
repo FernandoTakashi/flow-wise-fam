@@ -88,5 +88,4 @@ export interface MonthSummary {
   cardBillCents: number;
   cardOpenCents: number;
   cashBalanceCents: number;
-  projectedBalanceCents: number;
 }

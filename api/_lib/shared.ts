@@ -36,41 +36,44 @@ export const dayOfMonthISO = (year: number, month: number, day: number): string 
 export const recurrenceDueISO = (year: number, month: number, day: number): string =>
   day <= 0 ? toISO(new Date(year, month + 1, 0)) : dayOfMonthISO(year, month, day);
 
-/** A qual fatura uma compra pertence, dada a data e o dia de fechamento. refMonth 1-12. */
-export const resolveInvoiceRef = (
-  dateISO: string, closingDay: number,
-): { refMonth: number; refYear: number } => {
-  const { y, m, d } = isoParts(dateISO);
-  let month = m;
-  let year = y;
-  if (d > closingDay) {
-    month += 1;
-    if (month > 11) { month = 0; year += 1; }
-  }
-  return { refMonth: month + 1, refYear: year };
+/**
+ * De que mês é a fatura: a que vence até o dia 14 é paga com o dinheiro do mês
+ * anterior, então pertence a ele; daí em diante, ao mês em que vence.
+ * Devolve quantos meses depois da competência a fatura fecha e vence.
+ */
+const EARLY_DUE_DAY = 14;
+export const invoiceOffsets = (closingDay: number, dueDay: number): { closing: number; due: number } => {
+  const due = dueDay <= EARLY_DUE_DAY ? 1 : 0;
+  // vence depois do dia de fechar = mesmo mês; senão, fechou no mês anterior
+  return { closing: dueDay > closingDay ? due : due - 1, due };
 };
 
-/**
- * A Pluggy informa o mês do VENCIMENTO da fatura; no app a fatura é identificada
- * pelo mês do FECHAMENTO. Quando o cartão vence no mês seguinte ao fechamento
- * (mesma regra de `invoiceDates`), a competência é o mês anterior ao informado.
- */
+/** A qual fatura uma compra pertence, dada a data e o dia de fechamento. refMonth 1-12. */
+export const resolveInvoiceRef = (
+  dateISO: string, closingDay: number, dueDay: number,
+): { refMonth: number; refYear: number } => {
+  const { y, m, d } = isoParts(dateISO);
+  const ref = new Date(y, m + (d > closingDay ? 1 : 0) - invoiceOffsets(closingDay, dueDay).closing, 1);
+  return { refMonth: ref.getMonth() + 1, refYear: ref.getFullYear() };
+};
+
+/** A Pluggy informa o mês do VENCIMENTO da fatura; aqui vira a competência do app. */
 export function invoiceRefFromDueMonth(
   dueMonth: number, dueYear: number, closingDay: number, dueDay: number,
 ): { refMonth: number; refYear: number } {
-  if (dueDay > closingDay) return { refMonth: dueMonth, refYear: dueYear };
-  return dueMonth === 1 ? { refMonth: 12, refYear: dueYear - 1 } : { refMonth: dueMonth - 1, refYear: dueYear };
+  const ref = new Date(dueYear, dueMonth - 1 - invoiceOffsets(closingDay, dueDay).due, 1);
+  return { refMonth: ref.getMonth() + 1, refYear: ref.getFullYear() };
 }
 
 /** Datas de fechamento e vencimento de uma fatura (refMonth 1-12). */
 export const invoiceDates = (
   refMonth: number, refYear: number, closingDay: number, dueDay: number,
 ): { closingDate: string; dueDate: string } => {
-  const m = refMonth - 1;
-  const closingDate = dayOfMonthISO(refYear, m, closingDay);
-  const dueMonthOffset = dueDay > closingDay ? 0 : 1;
-  const dueDate = dayOfMonthISO(refYear, m + dueMonthOffset, dueDay);
-  return { closingDate, dueDate };
+  const offsets = invoiceOffsets(closingDay, dueDay);
+  return {
+    closingDate: dayOfMonthISO(refYear, refMonth - 1 + offsets.closing, closingDay),
+    dueDate: dayOfMonthISO(refYear, refMonth - 1 + offsets.due, dueDay),
+  };
 };
 
 // ---- dinheiro (centavos inteiros) ----

@@ -124,7 +124,7 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
   const selectedAccount = accounts.find((a) => a.id === form.accountId);
   const isCard = selectedAccount?.kind === 'card';
   const categoriesForKind = activeCategories.filter((c) => c.kind === form.kind);
-  const cardRef = isCard && selectedAccount ? resolveInvoiceRef(form.dateISO, selectedAccount.closingDay ?? 1) : null;
+  const cardRef = isCard && selectedAccount ? resolveInvoiceRef(form.dateISO, selectedAccount.closingDay ?? 1, selectedAccount.dueDay ?? selectedAccount.closingDay ?? 1) : null;
   const resetForm = () => { setForm({ ...emptyForm(today), kind }); setEditing(null); setShowForm(false); };
   const openEdit = (t: Transaction) => {
     setEditing(t);

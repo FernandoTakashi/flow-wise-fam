@@ -47,6 +47,11 @@ export const formatDayMonthShort = (iso: string): string => {
 export const formatFullDate = (iso: string): string =>
   new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(parseISO(iso));
 
+export const addDaysISO = (iso: string, days: number): string => {
+  const { y, m, d } = isoParts(iso);
+  return toISO(new Date(y, m, d + days));
+};
+
 /** Soma meses preservando o dia (com clamp para meses curtos). */
 export const addMonthsISO = (iso: string, months: number): string => {
   const { y, m, d } = isoParts(iso);
@@ -73,40 +78,37 @@ export const isInMonth = (iso: string, month: number, year: number): boolean => 
 export const isOnOrBefore = (iso: string, refISO: string): boolean => iso <= refISO;
 
 /**
- * A qual fatura uma compra pertence, dada a data e o dia de fechamento do cartão.
- * Compras até (inclusive) o dia de fechamento entram na fatura do mês corrente;
- * a partir do dia seguinte, entram na próxima fatura.
+ * De que mês é a fatura: a que vence até o dia 14 é paga com o dinheiro do mês
+ * anterior, então pertence a ele; daí em diante, ao mês em que vence.
+ * Devolve quantos meses depois da competência a fatura fecha e vence.
+ */
+const EARLY_DUE_DAY = 14;
+export const invoiceOffsets = (closingDay: number, dueDay: number): { closing: number; due: number } => {
+  const due = dueDay <= EARLY_DUE_DAY ? 1 : 0;
+  // vence depois do dia de fechar = mesmo mês; senão, fechou no mês anterior
+  return { closing: dueDay > closingDay ? due : due - 1, due };
+};
+
+/**
+ * A qual fatura uma compra pertence. Compras até (inclusive) o dia de fechamento
+ * entram na fatura que fecha neste mês; depois dele, na que fecha no próximo.
  * Retorna refMonth 1-12.
  */
 export const resolveInvoiceRef = (
-  dateISO: string,
-  closingDay: number,
+  dateISO: string, closingDay: number, dueDay: number,
 ): { refMonth: number; refYear: number } => {
   const { y, m, d } = isoParts(dateISO);
-  let month = m; // 0-11
-  let year = y;
-  if (d > closingDay) {
-    month += 1;
-    if (month > 11) {
-      month = 0;
-      year += 1;
-    }
-  }
-  return { refMonth: month + 1, refYear: year };
+  const ref = new Date(y, m + (d > closingDay ? 1 : 0) - invoiceOffsets(closingDay, dueDay).closing, 1);
+  return { refMonth: ref.getMonth() + 1, refYear: ref.getFullYear() };
 };
 
 /** Datas de fechamento e vencimento de uma fatura (refMonth 1-12). */
 export const invoiceDates = (
-  refMonth: number,
-  refYear: number,
-  closingDay: number,
-  dueDay: number,
+  refMonth: number, refYear: number, closingDay: number, dueDay: number,
 ): { closingDate: string; dueDate: string } => {
-  const m = refMonth - 1; // 0-11
-  const closingDate = dayOfMonthISO(refYear, m, closingDay);
-  // vencimento normalmente cai depois do fechamento; se dueDay <= closingDay,
-  // assume-se vencimento no mês seguinte.
-  const dueMonthOffset = dueDay > closingDay ? 0 : 1;
-  const dueDate = dayOfMonthISO(refYear, m + dueMonthOffset, dueDay);
-  return { closingDate, dueDate };
+  const offsets = invoiceOffsets(closingDay, dueDay);
+  return {
+    closingDate: dayOfMonthISO(refYear, refMonth - 1 + offsets.closing, closingDay),
+    dueDate: dayOfMonthISO(refYear, refMonth - 1 + offsets.due, dueDay),
+  };
 };

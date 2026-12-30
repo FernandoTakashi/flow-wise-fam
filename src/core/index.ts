@@ -15,6 +15,8 @@ export { attachBanks, bankFromText, bankKey, accountLabel, BANK_NAME } from './b
 export type { BankKey } from './banks';
 export { recurrenceOccurrences } from './recurrences';
 export { monthSummary } from './summary';
+export { cashAhead, invoiceLeftCents } from './cashAhead';
+export type { CashAhead, CashEvent } from './cashAhead';
 export { everydaySpend, projection } from './projection';
 export {
   spendByMember, jointSpendCents, unassignedSpendCents,

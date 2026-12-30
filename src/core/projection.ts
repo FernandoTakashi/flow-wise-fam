@@ -1,4 +1,5 @@
 import { cards, cashBalanceCents } from './balances';
+import { invoiceLeftCents } from './cashAhead';
 import { computeInvoiceView, isImportedCardCredit } from './invoices';
 import { totalInvestedCents } from './investments';
 import { recurrenceOccurrences } from './recurrences';
@@ -84,8 +85,11 @@ export function projection(d: FinanceData, horizon: number): ProjectionRow[] {
       const cur = monthSummary(d, month, year);
       const daysInMonth = new Date(year, month + 1, 0).getDate();
       income = cur.pendingIncomeCents;
+      // a fatura do mês passado vence no começo deste: se ainda não foi paga, sai agora
+      const last = new Date(year, month - 1, 1);
+      const lastInvoices = cards(d).reduce((s, c) => s + invoiceLeftCents(computeInvoiceView(d, c.id, last.getMonth(), last.getFullYear())), 0);
       // do gasto do dia a dia, só os dias que ainda restam no mês
-      expense = cur.pendingExpenseCents + Math.round((everyday * (daysInMonth - day)) / daysInMonth);
+      expense = cur.pendingExpenseCents + lastInvoices + Math.round((everyday * (daysInMonth - day)) / daysInMonth);
       doneIncome = cur.incomeRealizedCents; doneExpense = cur.expenseRealizedCents;
     } else {
       // recurrenceOccurrences para na última parcela dos empréstimos

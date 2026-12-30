@@ -236,6 +236,8 @@ interface FinanceApi {
   invoiceView(cardId: UUID, month: number, year: number): InvoiceView;
   /** faturas que importam hoje, sem depender do mês escolhido */
   cardNow(cardId: UUID): CardNow;
+  /** quanto do saldo de hoje sobra depois do que sai antes da próxima entrada */
+  cashAhead(): core.CashAhead;
   monthTransactionsByDate(month: number, year: number): Transaction[];
   monthTransactionsByRef(month: number, year: number): Transaction[];
   monthSummary(month: number, year: number): MonthSummary;
@@ -755,6 +757,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
 
   const cardLimitCents = useCallback((cardId: UUID) => core.cardLimitCents(data, cardId), [data]);
   const cardNow = useCallback((cardId: UUID) => core.cardNow(data, cardId), [data]);
+  const cashAhead = useCallback(() => core.cashAhead(data), [data]);
   const invoiceView = useCallback(
     (cardId: UUID, month: number, year: number): InvoiceView => core.computeInvoiceView(data, cardId, month, year), [data],
   );
@@ -798,7 +801,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     setWallet, setSelectedMonth, reload,
     cards: cardsMemo, spendingAccounts: spendingAccountsMemo, activeCategories: activeCategoriesMemo,
     categoryName, memberName, accountName,
-    accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents, cardNow,
+    accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents, cardNow, cashAhead,
     invoiceView, monthTransactionsByDate, monthTransactionsByRef, monthSummary, recurrenceOccurrences,
     projection, everydaySpend,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
