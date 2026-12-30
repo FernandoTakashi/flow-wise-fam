@@ -150,6 +150,22 @@ describe('importWallet — dinheiro entre contas da mesma carteira', () => {
     expect(await run()).toMatchObject({ created: 0, updated: 0, deleted: 0, errors: [] });
   });
 
+  it('PIX de sábado que o outro banco só lança na segunda é transferência; entrada antes da saída, não', async () => {
+    remote.byAccount = {
+      salario: [],
+      dia: [
+        p('sab', { amount: -600, date: '2026-11-14T15:00:00Z', description: 'Transferência enviada pelo Pix|BETO CARLOS LIMA', categoryId: '05000000' }),
+        p('dep', { amount: -70, date: '2026-11-20T15:00:00Z', description: 'Transferência enviada pelo Pix|BETO CARLOS LIMA', categoryId: '05000000' }),
+      ],
+      beto: [
+        p('seg', { amount: 600, date: '2026-11-16T15:00:00Z', description: 'Pix recebido', categoryId: '05000000' }),
+        p('antes', { amount: 70, date: '2026-11-17T15:00:00Z', description: 'Pix recebido', categoryId: '05000000' }),
+      ],
+    };
+    await run();
+    expect(['sab', 'seg', 'dep', 'antes'].map((id) => tx(id).kind)).toEqual(['transfer', 'transfer', 'expense', 'income']);
+  });
+
   it('PIX no crédito e PIX devolvido só passam pela conta', async () => {
     remote.byAccount.dia = [
       p('entra', { amount: 20, description: 'Valor adicionado na conta por cartão de crédito|PIX no Crédito', categoryId: '05000000' }),

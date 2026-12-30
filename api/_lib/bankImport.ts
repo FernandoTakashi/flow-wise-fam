@@ -24,7 +24,7 @@ const MATCH_WINDOW_DAYS = 3;
 // o banco corrige, é rápido e não depende de a Pluggy guardar o histórico pra sempre
 const RESYNC_DAYS = 120;
 // folga na leitura pra achar o par de uma transferência feita na virada do período
-const PAIR_MARGIN_DAYS = 3;
+const PAIR_MARGIN_DAYS = 4;
 
 const addDaysISO = (iso: string, days: number): string => {
   const d = new Date(`${iso}T12:00:00Z`);

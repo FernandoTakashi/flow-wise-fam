@@ -13,7 +13,10 @@ export interface MoneyMove {
 }
 
 const MAX_DAYS = 1;
-const days = (a: string, b: string) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000;
+/** PIX feito no sábado: alguns bancos só lançam a entrada no próximo dia útil (feriado emendado = 4 dias) */
+const LATE_ENTRY_DAYS = 4;
+const daysAfter = (a: string, b: string) => (Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000;
+const days = (a: string, b: string) => Math.abs(daysAfter(a, b));
 
 /** A descrição traz o nome (todas as palavras) da pessoa? */
 function mentions(description: string, name: string | null): boolean {
@@ -28,9 +31,9 @@ const RETURN_DAYS = 5;
 
 /**
  * Dinheiro que entra e sai da mesma conta sem ser renda nem gasto: PIX que voltou
- * (estorno) e PIX no crédito. O PIX no crédito do Nubank passa pela conta: entra "valor adicionado por cartão de
- * crédito" e sai o PIX, no mesmo valor. O gasto de verdade é o do cartão (que já traz
- * quem recebeu e a taxa); as duas pernas da conta são só passagem.
+ * (estorno) e PIX no crédito. No Nubank, o PIX no crédito passa pela conta: entra
+ * "valor adicionado por cartão de crédito" e sai o PIX, no mesmo valor. O gasto de
+ * verdade é o do cartão (que já traz quem recebeu e a taxa).
  */
 export function pairPassThrough(moves: MoneyMove[]): Set<string> {
   const used = new Set<string>();
@@ -46,14 +49,15 @@ export function pairPassThrough(moves: MoneyMove[]): Set<string> {
 
 /**
  * Ids dos lançamentos que são os dois lados de uma transferência interna: mesmo
- * valor, contas diferentes, até 1 dia de distância e um dos lados citando o
- * dono da outra conta. Só valor e data não bastam: pode ser coincidência.
+ * valor, contas diferentes, datas próximas e um dos lados citando o dono
+ * da outra conta. Só valor e data não bastam: pode ser coincidência.
  */
 export function pairOwnTransfers(moves: MoneyMove[]): Set<string> {
   const outs = moves.filter((m) => !m.incoming);
   const ins = moves.filter((m) => m.incoming);
   const pairs = outs.flatMap((o) => ins
-    .filter((i) => i.accountId !== o.accountId && i.amountCents === o.amountCents && days(i.date, o.date) <= MAX_DAYS)
+    .filter((i) => i.accountId !== o.accountId && i.amountCents === o.amountCents
+      && daysAfter(i.date, o.date) >= -MAX_DAYS && daysAfter(i.date, o.date) <= LATE_ENTRY_DAYS)
     .map((i) => ({
       o, i, dist: days(i.date, o.date),
       score: Number(mentions(o.description, i.ownerName)) + Number(mentions(i.description, o.ownerName)),
