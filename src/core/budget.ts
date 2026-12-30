@@ -104,20 +104,21 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
   const received = d.transactions.filter(incomeFilter(d.accounts));
   const real = new Set([...spend, ...received].map((t) => t.id));
   const expected = (kind: 'income' | 'expense') => recurrenceOccurrences(d, month, year)
-    .filter((o) => o.recurrence.kind === kind && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
+    .filter((o) => o.recurrence.kind === kind && !(kind === 'expense' && o.onCard) && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
   const isFixed = fixedFilter(d);
 
   const fixedIncome = fixedIncomeCents(d, month, year);
   const income = expected('income') + sum(received.filter(now));
-  const bills = expected('expense') + sum(spent.filter(isFixed));
+  const invoices = d.accounts.filter((a) => a.kind === 'card' && !a.archived).map((card) => computeInvoiceView(d, card.id, month, year));
+  // conta fixa no cartão ainda por vir conta no mês da fatura em que vai cair, não no do vencimento
+  const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0);
+  const bills = expected('expense') + billsOnCard + sum(spent.filter(isFixed));
   const suggestedSave = Math.round(fixedIncome * SAVE_SHARE);
   const saveTarget = d.saveGoalCents ?? suggestedSave;
 
   // a fatura vale o que o banco cobra: as parcelas que ele não detalhou também saem do bolso
-  const undetailed = d.accounts.filter((a) => a.kind === 'card' && !a.archived).reduce((s, card) => {
-    const view = computeInvoiceView(d, card.id, month, year);
-    return s + Math.max(0, view.totalCents - view.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0));
-  }, 0);
+  const undetailed = invoices.reduce((s, v) => (
+    s + Math.max(0, v.totalCents - v.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0))), 0);
   const everyday = sum(spent.filter((t) => !isFixed(t))) + undetailed;
 
   // meses sem nenhum gasto (antes de conectar o banco) não puxam o normal pra baixo

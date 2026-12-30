@@ -118,6 +118,19 @@ describe('computeBudget', () => {
     expect(m.expenseRealizedCents + m.pendingExpenseCents).toBe(325000);
   });
 
+  it('fixa no cartão que cai depois do fechamento conta na fatura seguinte, como em Meses', () => {
+    const card = { id: 'k', walletId: 'w', name: 'Cartão', kind: 'card' as const, openingBalanceCents: 0, closingDay: 29, dueDay: 6, archived: false };
+    const d = base({
+      accounts: [card], recurrences: [rec({ id: 'plano', amountCents: 5000, accountId: 'k', day: 30, startDate: '2026-05-01' })],
+      invoices: [{ id: 'i', walletId: 'w', accountId: 'k', refMonth: 6, refYear: 2026, closingDate: '2026-06-29', dueDate: '2026-07-06', status: 'open' }],
+      transactions: [tx({ accountId: 'k', cardInvoiceId: 'i', amountCents: 5500, date: '2026-05-30', recurrenceId: 'plano', occMonth: 5, occYear: 2026, source: 'import' })],
+    });
+    expect(computeBudget(d, 5, 2026).billsCents).toBe(5500);
+    expect(computeBudget(d, 6, 2026).billsCents).toBe(5000);
+    const m = monthSummary(d, 5, 2026);
+    expect(m.expenseRealizedCents + m.pendingExpenseCents).toBe(5500);
+  });
+
   it('entrada além da renda fixa aumenta o que cabe, mas não a meta de guardar', () => {
     const d = base({ recurrences: [salary], transactions: [tx({ kind: 'income', amountCents: 80000 })] });
     expect(computeBudget(d, 5, 2026)).toMatchObject({ incomeCents: 580000, saveTargetCents: 100000, roomCents: 480000 });
