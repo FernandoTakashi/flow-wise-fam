@@ -1,5 +1,6 @@
 // Uma fatura por dentro: quanto, quando e as compras. Usada no cartão aberto e na tela Meses.
 import { useState } from 'react';
+import { useFinance } from '@/contexts/FinanceContext';
 import type { InvoiceView } from '@/core';
 import type { Account } from '@/types';
 import { formatDayMonthShort } from '@/lib/dates';
@@ -20,7 +21,11 @@ function explain(v: InvoiceView): string {
 }
 
 export function InvoiceDetail({ card, view }: { card: Account; view: InvoiceView }) {
+  const { invoiceShare, otherPeople } = useFinance();
   const [all, setAll] = useState(false);
+  // no cartão que outra pessoa usa isso já está dito embaixo
+  const theirs = card.otherPersonId ? [] : [...invoiceShare(card.id, view).byPerson].filter(([, cents]) => cents > 0)
+    .map(([id, cents]) => `${formatBRL(cents)} de ${otherPeople.find((p) => p.id === id)?.name ?? 'outra pessoa'}`);
   const rows = [...view.rows].sort((a, b) => b.dateISO.localeCompare(a.dateISO));
   const pendingFixed = view.phase === 'open' ? view.projectedCents - view.postedCents : 0;
   const waiting = !!card.bank?.importFrom && (view.phase === 'closed' || view.phase === 'late');
@@ -36,6 +41,7 @@ export function InvoiceDetail({ card, view }: { card: Account; view: InvoiceView
         {view.phase !== 'paid' && view.paidCents > 0 && ` Já foram pagos ${formatBRL(view.paidCents)} de ${formatBRL(view.totalCents)}.`}
         {waiting && ' O pagamento aparece aqui sozinho quando o banco registrar.'}
         {undetailed && ` O total é o cobrado pelo banco; as compras que ele detalhou somam ${formatBRL(view.postedCents)}.`}
+        {theirs.length > 0 && ` Aqui dentro há ${theirs.join(' e ')}, fora dos seus gastos.`}
       </p>
       <ul className="mt-3">
         {rows.length === 0 && <li className="py-3 text-muted-foreground">Nenhuma compra nesta fatura.</li>}

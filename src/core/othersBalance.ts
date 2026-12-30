@@ -1,0 +1,102 @@
+// A conta com cada pessoa de fora: o que ela mandou, menos o que saiu do nosso bolso por ela.
+import type { OtherPerson, Transaction, UUID } from '@/types';
+import { computeInvoiceView } from './invoices';
+import { theirPart } from './others';
+import type { FinanceData, InvoiceView } from './types';
+
+export interface InvoiceShare {
+  /** quanto do total da fatura é de cada pessoa de fora */
+  byPerson: Map<UUID, number>;
+  /** a soma delas */
+  theirCents: number;
+  /** o mesmo, já com os fixos que ainda caem no cartão que outra pessoa usa */
+  theirProjectedCents: number;
+}
+
+/** De quem é cada pedaço de uma fatura. No cartão de outra pessoa, o que ninguém reclamou é dela. */
+export function invoiceShare(d: FinanceData, cardId: string, view: InvoiceView): InvoiceShare {
+  const user = d.accounts.find((a) => a.id === cardId)?.otherPersonId ?? null;
+  const byPerson = new Map<UUID, number>();
+  const mine = d.transactions.filter((t) => t.accountId === cardId && (t.otherPersonId || t.otherCents === 0));
+  if (!user && mine.length === 0) return { byPerson, theirCents: 0, theirProjectedCents: 0 };
+
+  const marked = new Map(mine.map((t) => [t.id, t]));
+  const part = theirPart([]);
+  let notUsers = 0;
+  for (const r of view.rows) {
+    if (r.key.startsWith('proj:')) continue;
+    const t = marked.get(r.key.replace(/^parc:/, ''));
+    if (!t) continue;
+    const sign = r.amountCents < 0 ? -1 : 1;
+    const theirs = part(t);
+    if (theirs?.personId === user) { notUsers += r.amountCents - sign * theirs!.cents; continue; }
+    if (theirs) byPerson.set(theirs.personId, (byPerson.get(theirs.personId) ?? 0) + sign * theirs.cents);
+    notUsers += r.amountCents;
+  }
+  if (user) byPerson.set(user, view.totalCents - notUsers);
+  const theirCents = [...byPerson.values()].reduce((s, v) => s + v, 0);
+  return { byPerson, theirCents, theirProjectedCents: theirCents + (user ? view.projectedCents - view.postedCents : 0) };
+}
+
+export interface OtherEntry {
+  key: string;
+  kind: 'invoice' | 'tx';
+  /** id do cartão ou do lançamento */
+  id: string;
+  dateISO: string;
+  /** a favor da pessoa entra positivo; o que saiu por ela, negativo */
+  cents: number;
+  /** só na fatura */
+  view?: InvoiceView;
+  tx?: Transaction;
+}
+
+export interface OtherBalance {
+  person: OtherPerson;
+  /** positivo = dinheiro dela guardado com a gente; negativo = ela deve */
+  cents: number;
+  cardIds: UUID[];
+  /** do mais novo pro mais antigo */
+  entries: OtherEntry[];
+}
+
+/** O saldo com cada pessoa, contando do dia combinado em diante. Fatura entra assim que começa a receber compras. */
+export function othersBalances(d: FinanceData): OtherBalance[] {
+  const people = (d.otherPeople ?? []).filter((p) => !p.archived);
+  if (people.length === 0) return [];
+  const part = theirPart(d.accounts);
+  const accountOf = new Map(d.accounts.map((a) => [a.id, a]));
+  const views = new Map<string, InvoiceView>();
+  const viewOf = (cardId: string, refMonth: number, refYear: number) => {
+    const key = `${cardId}|${refYear}|${refMonth}`;
+    const v = views.get(key) ?? computeInvoiceView(d, cardId, refMonth - 1, refYear);
+    views.set(key, v);
+    return v;
+  };
+
+  return people.map((person) => {
+    const theirCards = d.accounts.filter((a) => a.kind === 'card' && a.otherPersonId === person.id);
+    const entries: OtherEntry[] = [];
+    for (const card of theirCards) {
+      for (const inv of d.invoices.filter((i) => i.accountId === card.id)) {
+        const view = viewOf(card.id, inv.refMonth, inv.refYear);
+        if (view.dueISO < person.since || view.phase === 'upcoming') continue;
+        const cents = invoiceShare(d, card.id, view).byPerson.get(person.id) ?? 0;
+        if (cents !== 0) entries.push({ key: `fatura:${inv.id}`, kind: 'invoice', id: card.id, dateISO: view.dueISO, cents: -cents, view });
+      }
+    }
+    for (const t of d.transactions) {
+      const theirs = part(t);
+      const account = accountOf.get(t.accountId);
+      if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.otherPersonId === person.id || t.date < person.since) continue;
+      // no cartão vale a partir da fatura em que cai; na conta, quando o dinheiro se moveu
+      if (account.kind === 'card' ? viewOf(t.accountId, t.refMonth, t.refYear).phase === 'upcoming' : t.status !== 'cleared' || t.date > d.today) continue;
+      entries.push({ key: t.id, kind: 'tx', id: t.id, dateISO: t.date, cents: t.kind === 'income' ? theirs.cents : -theirs.cents, tx: t });
+    }
+    entries.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+    return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries };
+  });
+}
+
+/** Dinheiro que está nas nossas contas mas é de outra pessoa. */
+export const heldCents = (d: FinanceData): number => othersBalances(d).reduce((s, b) => s + Math.max(0, b.cents), 0);

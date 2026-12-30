@@ -1,14 +1,21 @@
 import type { Account, Transaction, UUID } from '@/types';
+import { otherWho, theirPart } from './others';
 import { spendTx } from './spending';
 import type { FinanceData, MemberSpend } from './types';
 
 /** "Quem gastou": quem a pessoa escolheu; sem escolha, o dono da conta ou do cartão. */
 export const WHO_JOINT = 'joint';
 export const WHO_NONE = 'none';
-export type WhoOf = (t: Pick<Transaction, 'shared' | 'memberId' | 'accountId'>) => string;
-export function whoOf(accounts: Pick<Account, 'id' | 'bank'>[]): WhoOf {
+export type WhoOf = (t: Pick<Transaction, 'shared' | 'memberId' | 'accountId' | 'kind' | 'amountCents' | 'otherPersonId' | 'otherCents'>) => string;
+export function whoOf(accounts: Pick<Account, 'id' | 'bank' | 'otherPersonId'>[]): WhoOf {
   const owner = new Map(accounts.map((a) => [a.id, a.bank?.ownerId ?? null]));
-  return (t) => (t.shared ? WHO_JOINT : t.memberId ?? owner.get(t.accountId) ?? WHO_NONE);
+  const part = theirPart(accounts);
+  return (t) => {
+    const theirs = part(t);
+    // dividido com alguém de fora: a nossa parte continua sendo de quem gastou
+    if (theirs && theirs.cents === t.amountCents) return otherWho(theirs.personId);
+    return (t.shared ? WHO_JOINT : t.memberId ?? owner.get(t.accountId) ?? WHO_NONE);
+  };
 }
 export const whoPatch = (who: string): { memberId: UUID | null; shared: boolean } => ({
   memberId: who === WHO_JOINT || who === WHO_NONE ? null : who, shared: who === WHO_JOINT,

@@ -5,10 +5,10 @@ import type { SnapshotRows } from './core.generated.js';
 import { selectAll } from './selectAll.js';
 
 // só o que se usa: a resposta da Vercel tem limite de tamanho
-const TX_COLUMNS = 'id, wallet_id, account_id, kind, amount_cents, date, ref_month, ref_year, status, description, category_id, category_user_at, member_id, card_invoice_id, recurrence_id, occ_month, occ_year, recurrence_unlinked_at, installment_group, installment_no, installment_of, transfer_peer_id, transfer_credit, invest_move, budget_group, note, shared, created_by, source, transaction_splits(*)';
+const TX_COLUMNS = 'id, wallet_id, account_id, kind, amount_cents, date, ref_month, ref_year, status, description, category_id, category_user_at, member_id, card_invoice_id, recurrence_id, occ_month, occ_year, recurrence_unlinked_at, installment_group, installment_no, installment_of, other_person_id, other_cents, transfer_peer_id, transfer_credit, invest_move, budget_group, note, shared, created_by, source, transaction_splits(*)';
 
 export async function loadSnapshot(db: SupabaseClient, walletId: string): Promise<SnapshotRows & { warnings: string[] }> {
-  const [members, accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, bankAccounts, settings, locks] =
+  const [members, accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, bankAccounts, settings, locks, otherPeople] =
     await Promise.all([
       db.from('wallet_members').select('wallet_id, user_id, role, profiles(id, name, email)').eq('wallet_id', walletId),
       db.from('accounts').select('*').eq('wallet_id', walletId).order('created_at'),
@@ -22,8 +22,9 @@ export async function loadSnapshot(db: SupabaseClient, walletId: string): Promis
       db.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', walletId),
       db.from('wallet_settings').select('*').eq('wallet_id', walletId).maybeSingle(),
       db.from('period_locks').select('*').eq('wallet_id', walletId),
+      db.from('other_people').select('*').eq('wallet_id', walletId).order('created_at'),
     ]);
-  for (const r of [members, accounts, categories, categoryBudgets, recurrences, invoices, investments, bankAccounts]) {
+  for (const r of [members, accounts, categories, categoryBudgets, recurrences, invoices, investments, bankAccounts, otherPeople]) {
     if (r.error) throw r.error;
   }
   return {
@@ -36,6 +37,7 @@ export async function loadSnapshot(db: SupabaseClient, walletId: string): Promis
     transactions,
     investments: investments.data ?? [],
     bankAccounts: bankAccounts.data ?? [],
+    otherPeople: otherPeople.data ?? [],
     settings: settings.data,
     periodLocks: locks.data ?? [],
     warnings: locks.error ? [`period_locks: ${locks.error.message}`] : [],

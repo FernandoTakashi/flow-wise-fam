@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import type { Account } from '@/types';
 import { Button } from '@/components/ui/button';
 import { BankLogo } from './BankLogo';
+import { CardUser } from '@/components/others/CardUser';
 import { InvoiceDetail } from './InvoiceDetail';
 import { cardLook, firstName, invoiceAmount, invoiceMonthLabel } from './names';
 import './bank.css';
@@ -20,7 +21,7 @@ export function CardWallet({ openId, onOpen, actions }: {
   openId: string | null; onOpen: (id: string | null) => void;
   actions?: (card: Account, view: InvoiceView) => ReactNode;
 }) {
-  const { cards, cardNow, memberName } = useFinance();
+  const { cards, cardNow, memberName, otherPeople } = useFinance();
   const [intro, setIntro] = useState(!introPlayed);
   const [panelH, setPanelH] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -77,8 +78,8 @@ export function CardWallet({ openId, onOpen, actions }: {
               <span className="bank-card-value shrink-0 self-start pt-[10px] font-semibold leading-[1.25]">{formatBRL(invoiceAmount(now))}</span>
             </span>
             <span className="absolute inset-x-[18px] bottom-[15px] flex items-end justify-between font-semibold">
-              <span>
-                {card.bank?.ownerId ? firstName(memberName(card.bank.ownerId)) : ''}
+              <span className="min-w-0 truncate">
+                {card.otherPersonId ? otherPeople.find((p) => p.id === card.otherPersonId)?.name : card.bank?.ownerId ? firstName(memberName(card.bank.ownerId)) : ''}
                 {card.bank?.number && card.bank.number !== '0000' ? `, final ${card.bank.number}` : ''}
               </span>
               <Brand brand={card.bank?.brand ?? null} />
@@ -138,6 +139,7 @@ function CardPanel({ card, main, onClose, actions }: {
       <p className="text-[14px] text-muted-foreground">
         {limit == null ? 'O banco não informou o limite deste cartão.' : `Limite livre: ${formatBRL(free)} de ${formatBRL(limit)}`}
       </p>
+      <div className="mt-4"><CardUser card={card} /></div>
       <div className="mt-5 flex flex-wrap gap-2.5">
         <Button size="sm" onClick={onClose}>Guardar cartão</Button>
         {actions?.(card, view)}

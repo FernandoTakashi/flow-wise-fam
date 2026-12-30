@@ -204,7 +204,7 @@ describe('spend por membro', () => {
 
   it('whoOf e whoPatch são o inverso um do outro', () => {
     const who = whoOf([]);
-    for (const w of ['u1', 'joint', 'none']) expect(who({ accountId: 'c', ...whoPatch(w) })).toBe(w);
+    for (const w of ['u1', 'joint', 'none']) expect(who(tx({ accountId: 'c', ...whoPatch(w) }))).toBe(w);
   });
 
   it('sem escolha, o gasto é do dono do cartão; a escolha vale mais', () => {

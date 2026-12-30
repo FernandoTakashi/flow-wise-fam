@@ -1,6 +1,8 @@
 import { cards, cashBalanceCents } from './balances';
 import { invoiceLeftCents } from './cashAhead';
 import { computeInvoiceView, isImportedCardCredit } from './invoices';
+import { ownShare } from './others';
+import { heldCents, invoiceShare } from './othersBalance';
 import { recurrenceOccurrences } from './recurrences';
 import { monthSummary } from './summary';
 import { isInMonth, isoParts } from '@/lib/dates';
@@ -33,11 +35,12 @@ export interface ProjectionRow {
 export function everydaySpend(d: FinanceData): EverydaySpend {
   const cardIds = new Set(d.accounts.filter((a) => a.kind === 'card').map((a) => a.id));
   const { y, m } = isoParts(d.today);
+  const ours = ownShare(d.transactions, d.accounts);
   let card = 0; let account = 0; let months = 0;
   for (let k = 1; k <= 3; k += 1) {
     const ref = new Date(y, m - k, 1);
     let monthCard = 0; let monthAccount = 0;
-    for (const t of d.transactions) {
+    for (const t of ours) {
       if (t.recurrenceId || !isInMonth(t.date, ref.getMonth(), ref.getFullYear())) continue;
       if (cardIds.has(t.accountId)) {
         if ((t.installmentOf ?? 0) > 1) continue;
@@ -63,7 +66,8 @@ export function projection(d: FinanceData, horizon: number): ProjectionRow[] {
   const spend = everydaySpend(d);
   const everyday = spend.cardCents + spend.accountCents;
 
-  let cash = cashBalanceCents(d);
+  // o que se guarda de outra pessoa não é nosso, mas a fatura dela sai da nossa conta
+  let cash = cashBalanceCents(d) - heldCents(d);
   const rows: ProjectionRow[] = [];
 
   for (let i = 0; i <= horizon; i += 1) {
@@ -71,11 +75,13 @@ export function projection(d: FinanceData, horizon: number): ProjectionRow[] {
     const month = ref.getMonth(); const year = ref.getFullYear();
 
     let income: number; let expense: number;       // o que falta acontecer
+    let theirs = 0;
     let doneIncome = 0; let doneExpense = 0;       // o que já está no saldo (só pra exibir)
     if (i === 0) {
       const cur = monthSummary(d, month, year);
       const daysInMonth = new Date(year, month + 1, 0).getDate();
       income = cur.pendingIncomeCents;
+      theirs = cur.othersPendingCents;
       // a fatura do mês passado vence no começo deste: se ainda não foi paga, sai agora
       const last = new Date(year, month - 1, 1);
       const lastInvoices = cards(d).reduce((s, c) => s + invoiceLeftCents(computeInvoiceView(d, c.id, last.getMonth(), last.getFullYear())), 0);
@@ -87,10 +93,16 @@ export function projection(d: FinanceData, horizon: number): ProjectionRow[] {
       const occ = recurrenceOccurrences(d, month, year).filter((o) => o.status !== 'paid');
       income = occ.filter((o) => o.recurrence.kind === 'income').reduce((s, o) => s + o.amountCents, 0);
       const fixed = occ.filter((o) => o.recurrence.kind === 'expense' && !o.onCard).reduce((s, o) => s + o.amountCents, 0);
-      const invoices = cards(d).reduce((s, c) => s + computeInvoiceView(d, c.id, month, year).projectedCents, 0);
+      let invoices = 0;
+      for (const c of cards(d)) {
+        const v = computeInvoiceView(d, c.id, month, year);
+        const part = invoiceShare(d, c.id, v).theirProjectedCents;
+        invoices += v.projectedCents - part;
+        theirs += part;
+      }
       expense = fixed + invoices + everyday;
     }
-    cash += income - expense;
+    cash += income - expense - theirs;
 
     rows.push({
       month, year,

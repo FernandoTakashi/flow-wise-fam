@@ -1,11 +1,11 @@
 // Um lançamento por dentro. Tudo aqui é opcional e já salva ao escolher.
 import { useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { whoOf, whoPatch } from '@/core';
+import { isCancelled, otherWho, personOfWho, theirPart, whoOf, whoPatch } from '@/core';
 import { useLast } from '@/hooks/use-last';
 import { useToast } from '@/hooks/use-toast';
-import { useAccountOption, useCategoryOptions, useWhoOptions } from '@/hooks/use-options';
-import { MONTHS_PT } from '@/lib/dates';
+import { NEW_PERSON, useAccountOption, useCategoryOptions, useOtherOptions, useWhoOptions } from '@/hooks/use-options';
+import { formatDayMonthShort, MONTHS_PT } from '@/lib/dates';
 import { dayTitle } from '@/lib/statement';
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
@@ -15,6 +15,8 @@ import { Field } from '@/components/Field';
 import { FixoIcon } from '@/components/FixoIcon';
 import { Fact } from '@/components/ListRow';
 import { MoneyInput } from '@/components/MoneyInput';
+import { PartRow } from '@/components/others/Part';
+import { NewPerson } from '@/components/others/NewPerson';
 import { RowSelect } from '@/components/Picker';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
@@ -34,12 +36,13 @@ export function TxSheet({ tx, onClose }: { tx: Transaction | null; onClose: () =
 function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction; onClose: () => void }) {
   const {
     transactions, accounts, recurrences, invoices, today, memberName, isPeriodLocked, invoiceView,
-    updateTransaction, deleteTransaction, unmarkRecurrenceOccurrence, linkRecurrenceTx, openFixosFor,
+    otherPeople, updateTransaction, deleteTransaction, unmarkRecurrenceOccurrence, linkRecurrenceTx, openFixosFor,
   } = useFinance();
   const { toast } = useToast();
   const t = transactions.find((x) => x.id === id) ?? fallback;
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [naming, setNaming] = useState(false);
 
   const account = accounts.find((a) => a.id === t.accountId);
   const peer = transactions.find((x) => x.id === t.transferPeerId);
@@ -49,8 +52,13 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
   const locked = isPeriodLocked(t.refMonth - 1, t.refYear);
   const fromBank = t.source === 'import';
   const move = t.kind === 'transfer';
-  const who = useWhoOptions(t.kind === 'expense', t.accountId);
-  const categories = useCategoryOptions(t.kind === 'income' ? 'income' : 'expense');
+  // devolução no cartão desfaz um gasto: a categoria é a de gasto, e "quem" é quem gastou
+  const income = t.kind === 'income' && account?.kind !== 'card';
+  const theirs = theirPart(accounts)(t);
+  const person = otherPeople.find((p) => p.id === theirs?.personId);
+  const who = [...useWhoOptions(t.kind === 'expense', t.accountId), ...useOtherOptions({ withNew: true, keep: theirs?.personId })];
+  const categories = useCategoryOptions(income ? 'income' : 'expense');
+  const purchase = t.refundOf ? transactions.find((x) => x.id === t.refundOf) : undefined;
   const fixos = fromBank && !move && !fixo ? openFixosFor(t) : [];
 
   const run = async (fn: () => Promise<void>, title: string) => {
@@ -60,6 +68,13 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
     finally { setBusy(false); }
   };
   const disabled = busy || locked;
+  const giveTo = (personId: string) => updateTransaction(t.id, { otherPersonId: personId === account?.otherPersonId ? null : personId, otherCents: null });
+  const pickWho = (v: string) => {
+    if (v === NEW_PERSON) { setNaming(true); return; }
+    const outside = personOfWho(v);
+    // no cartão que outra pessoa usa, "é nosso" precisa ficar dito
+    void run(() => (outside ? giveTo(outside) : updateTransaction(t.id, { ...whoPatch(v), otherPersonId: null, otherCents: account?.otherPersonId ? 0 : null })), 'Guardado');
+  };
 
   return (
     <div>
@@ -73,10 +88,13 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
         <>
           <RowSelect grid label="Categoria" value={t.categoryId ?? ''} disabled={disabled} options={categories}
             onChange={(v) => void run(() => updateTransaction(t.id, { categoryId: v || null }), 'Categoria trocada')} />
-          <RowSelect label={t.kind === 'income' ? 'De quem' : 'Quem gastou'} value={whoOf(accounts)(t)} disabled={disabled} options={who}
-            onChange={(v) => void run(() => updateTransaction(t.id, whoPatch(v)), 'Guardado')} />
+          <RowSelect label={income ? 'De quem' : 'Quem gastou'} value={person ? otherWho(person.id) : whoOf(accounts)(t)} disabled={disabled} options={who} onChange={pickWho} />
+          {person && theirs && <PartRow t={t} person={person} cents={theirs.cents} disabled={disabled} onSave={(cents) => run(() => updateTransaction(t.id, { otherPersonId: person.id, otherCents: cents }), 'Guardado')} />}
+          <NewPerson open={naming} since={t.date} onClose={() => setNaming(false)} onCreated={giveTo} />
         </>
       )}
+      {purchase && <Fact label="Devolve a compra de" value={formatDayMonthShort(purchase.date)} />}
+      {t.refundedCents ? <Fact label={isCancelled(t) ? 'Compra cancelada' : 'Devolvido em parte'} value={formatBRL(t.refundedCents)} /> : null}
       {t.installmentOf && t.installmentOf > 1 ? <Fact label="Parcela" value={`${t.installmentNo} de ${t.installmentOf}`} /> : null}
       {invoice && account && <Fact label="Fatura" value={invoiceMonthLabel(invoiceView(account.id, invoice.refMonth - 1, invoice.refYear))} />}
       {t.status === 'pending' && <Fact label="Situação" value="Ainda não saiu" />}

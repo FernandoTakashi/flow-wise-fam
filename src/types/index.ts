@@ -54,6 +54,8 @@ export interface Account {
   dueDay?: number | null;
   creditLimitCents?: number | null;
   archived: boolean;
+  /** cartão usado por alguém de fora da carteira: as compras não são nossas */
+  otherPersonId?: UUID | null;
   /** o que o banco informa, quando a conta está ligada (Open Finance) */
   bank?: BankLink;
 }
@@ -137,6 +139,16 @@ export interface CardInvoice {
   bankPaidCents?: number | null;
 }
 
+/** Alguém de fora da carteira cujo dinheiro passa por aqui. */
+export interface OtherPerson {
+  id: UUID;
+  walletId: UUID;
+  name: string;
+  /** a conta com ela começa neste dia; antes, só sai dos nossos números */
+  since: string;
+  archived: boolean;
+}
+
 export interface TransactionSplit {
   id: UUID;
   transactionId: UUID;
@@ -186,6 +198,14 @@ export interface Transaction {
   source: TxSource;
   /** a pessoa já disse que não é a conta fixa sugerida */
   fixoDismissed?: boolean;
+  /** de outra pessoa (fora da carteira) */
+  otherPersonId?: UUID | null;
+  /** quanto é dela; vazio = tudo, 0 = é nosso mesmo no cartão de outra pessoa */
+  otherCents?: number | null;
+  /** devolução no cartão: a compra que ela devolve (calculado ao carregar) */
+  refundOf?: UUID | null;
+  /** compra: quanto já foi devolvido (calculado ao carregar) */
+  refundedCents?: number;
   splits: TransactionSplit[];
 }
 

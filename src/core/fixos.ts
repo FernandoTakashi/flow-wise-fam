@@ -2,6 +2,7 @@
 import { addDaysISO, dayOfMonthISO, daysBetween, isoParts } from '@/lib/dates';
 import { merchantName } from '@/lib/merchant';
 import type { Recurrence, Transaction } from '@/types';
+import { ownOfEntry } from './others';
 import { recurrenceOccurrences } from './recurrences';
 import type { FinanceData, OccurrenceView } from './types';
 
@@ -13,6 +14,7 @@ const MIN_CHANGE = 0.03;
 
 const linkedTo = (d: FinanceData, recurrenceId: string): Transaction[] =>
   d.transactions.filter((t) => t.recurrenceId === recurrenceId && t.amountCents > 0)
+    .map((t) => ({ ...t, amountCents: ownOfEntry(t) })).filter((t) => t.amountCents > 0)
     .sort((a, b) => b.date.localeCompare(a.date));
 
 /** O valor do meio dos últimos meses, quando já não é o previsto. Um mês fora da curva não muda a conta. */
@@ -32,10 +34,10 @@ export function fixoCandidates(d: FinanceData, occ: OccurrenceView): Transaction
   const known = new Set(linkedTo(d, rec.id).filter((t) => t.source === 'import').map(payee));
   // conta paga no cartão só pode estar no cartão, e a da conta corrente, fora dele
   const cardIds = new Set(d.accounts.filter((a) => a.kind === 'card').map((a) => a.id));
-  const score = (t: Transaction) => (known.has(payee(t)) ? 0 : 2) + (t.amountCents === rec.amountCents ? 0 : 1);
-  const gap = (t: Transaction) => Math.abs(t.amountCents - rec.amountCents);
+  const score = (t: Transaction) => (known.has(payee(t)) ? 0 : 2) + (ownOfEntry(t) === rec.amountCents ? 0 : 1);
+  const gap = (t: Transaction) => Math.abs(ownOfEntry(t) - rec.amountCents);
   return d.transactions
-    .filter((t) => t.source === 'import' && t.kind === rec.kind && !t.recurrenceId && cardIds.has(t.accountId) === occ.onCard && t.amountCents > 0 && t.date <= addDaysISO(d.today, WINDOW_DAYS)
+    .filter((t) => t.source === 'import' && t.kind === rec.kind && !t.recurrenceId && cardIds.has(t.accountId) === occ.onCard && ownOfEntry(t) > 0 && t.date <= addDaysISO(d.today, WINDOW_DAYS)
       && Math.abs(daysBetween(t.date, dueDateISO)) <= WINDOW_DAYS && (known.has(payee(t)) || gap(t) <= rec.amountCents / 2))
     .sort((a, b) => score(a) - score(b) || gap(a) - gap(b));
 }
@@ -72,7 +74,7 @@ export function fixoQuestions(d: FinanceData): FixoQuestion[] {
     return recurrenceOccurrences(d, month, year).filter((occ) => occ.status === 'none').flatMap((occ) => {
       const past = new Set(linkedTo(d, occ.recurrence.id).filter((t) => t.source === 'import').map(payee));
       const tx = fixoCandidates(d, occ).find((t) => !used.has(t.id) && !t.fixoDismissed && t.date >= since && t.date <= d.today
-        && (past.has(payee(t)) || t.amountCents === occ.recurrence.amountCents));
+        && (past.has(payee(t)) || ownOfEntry(t) === occ.recurrence.amountCents));
       if (!tx) return [];
       used.add(tx.id);
       return [{ tx, occ, month, year }];

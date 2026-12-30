@@ -11,11 +11,11 @@ import { mapProfile, mapWallet, toFinanceData, type SnapshotRows } from '@/lib/w
 import * as core from '@/core';
 import { accountBalance, cardCommitted } from '@/core';
 import type {
-  FinanceData, OccurrenceView, InvoiceView, MemberSpend, BudgetSummary,
+  FinanceData, OccurrenceView, InvoiceShare, InvoiceView, MemberSpend, BudgetSummary, OtherBalance,
 } from '@/core';
 import type {
   Account, AccountKind, BudgetGroup, CardInvoice, Category, CategoryBudget, CategoryKind, InvoiceStatus,
-  Investment, MonthlyFilter, PeriodLock, Profile, Recurrence, Transaction, TxKind,
+  Investment, MonthlyFilter, OtherPerson, PeriodLock, Profile, Recurrence, Transaction, TxKind,
   TxStatus, UUID, Wallet, WalletMember,
 } from '@/types';
 
@@ -23,7 +23,7 @@ const WALLET_KEY = 'financeapp.walletId';
 
 // --- snapshot da carteira (API própria com fallback pro Supabase direto) ---
 async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
-  const [m, a, c, cb, rec, inv, tx, i, b, l, s] = await Promise.all([
+  const [m, a, c, cb, rec, inv, tx, i, b, l, s, o] = await Promise.all([
     supabase.from('wallet_members').select('wallet_id, user_id, role, profiles(id, name, email)').eq('wallet_id', wid),
     supabase.from('accounts').select('*').eq('wallet_id', wid).order('created_at'),
     supabase.from('categories').select('*').eq('wallet_id', wid).order('name'),
@@ -36,13 +36,14 @@ async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
     supabase.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', wid),
     supabase.from('period_locks').select('*').eq('wallet_id', wid),
     supabase.from('wallet_settings').select('*').eq('wallet_id', wid).maybeSingle(),
+    supabase.from('other_people').select('*').eq('wallet_id', wid).order('created_at'),
   ]);
-  for (const res of [m, a, c, cb, rec, inv, i, b]) if (res.error) throw res.error;
+  for (const res of [m, a, c, cb, rec, inv, i, b, o]) if (res.error) throw res.error;
   return {
     members: m.data ?? [], accounts: a.data ?? [], categories: c.data ?? [], categoryBudgets: cb.data ?? [],
     recurrences: rec.data ?? [],
     invoices: inv.data ?? [], transactions: tx, investments: i.data ?? [], bankAccounts: b.data ?? [],
-    settings: s.data, periodLocks: l.data ?? [], locksError: l.error?.message,
+    otherPeople: o.data ?? [], settings: s.data, periodLocks: l.data ?? [], locksError: l.error?.message,
   };
 }
 
@@ -102,6 +103,10 @@ export interface NewTransaction {
   shared?: boolean;
   /** Orçamento 50/30/20: sobrescreve o grupo da categoria só pra este lançamento. */
   budgetGroup?: BudgetGroup | null;
+  /** de alguém de fora da carteira; null = é nosso */
+  otherPersonId?: UUID | null;
+  /** quanto é dessa pessoa: null = tudo, 0 = nada */
+  otherCents?: number | null;
 }
 export interface NewRecurrence {
   description: string; kind: CategoryKind; amountCents: number;
@@ -131,6 +136,8 @@ interface FinanceApi {
   transactions: Transaction[];
   investments: Investment[];
   periodLocks: PeriodLock[];
+  /** gente de fora cujo dinheiro passa pela carteira, inclusive contas já encerradas */
+  otherPeople: OtherPerson[];
   selectedMonth: MonthlyFilter;
 
   setWallet(id: UUID): void;
@@ -180,12 +187,21 @@ interface FinanceApi {
   removeMember(userId: UUID): Promise<void>;
 
   addAccount(a: NewAccount): Promise<void>;
-  updateAccount(id: UUID, patch: Partial<NewAccount> & { archived?: boolean }): Promise<void>;
+  updateAccount(id: UUID, patch: Partial<NewAccount> & { archived?: boolean; otherPersonId?: UUID | null }): Promise<void>;
   deleteAccount(id: UUID): Promise<void>;
 
   addCategory(c: { name: string; kind: CategoryKind; icon?: string; color?: string }): Promise<UUID>;
   updateCategory(id: UUID, patch: Partial<{ name: string; icon: string; color: string; archived: boolean; budgetGroup: BudgetGroup | null }>): Promise<void>;
   deleteCategory(id: UUID): Promise<void>;
+  /** só cria: quem chama marca o cartão ou o lançamento em seguida */
+  addOtherPerson(p: { name: string; since: string }): Promise<UUID>;
+  updateOtherPerson(id: UUID, patch: Partial<{ name: string; since: string; archived: boolean }>): Promise<void>;
+  /** com algo marcado, só encerra a conta */
+  removeOtherPerson(id: UUID): Promise<void>;
+  /** o saldo com cada pessoa de fora */
+  othersBalances(): OtherBalance[];
+  invoiceShare(cardId: UUID, view: InvoiceView): InvoiceShare;
+
   /** quanto guardar por mês; null volta pra sugestão (20% da renda fixa) */
   setSaveGoal(cents: number | null): Promise<void>;
   /** limite mensal da categoria no Orçamento */
@@ -254,6 +270,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [periodLocks, setPeriodLocks] = useState<PeriodLock[]>([]);
+  const [otherPeople, setOtherPeople] = useState<OtherPerson[]>([]);
   const [selectedMonth, setSelectedMonth] = useState<MonthlyFilter>(() => {
     const d = new Date();
     return { month: d.getMonth(), year: d.getFullYear() };
@@ -267,8 +284,8 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   // Retrato imutável da carteira — entrada de todos os seletores de `@/core`.
   const data: FinanceData = useMemo(() => ({
     transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments,
-    members, periodLocks, saveGoalCents, today,
-  }), [transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments, members, periodLocks, saveGoalCents, today]);
+    members, periodLocks, otherPeople, saveGoalCents, today,
+  }), [transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments, members, periodLocks, otherPeople, saveGoalCents, today]);
 
   const serverNow = useCallback(() => new Date(Date.now() + skewRef.current), []);
   const computeToday = useCallback(() => setToday(spDateISO(new Date(Date.now() + skewRef.current))), []);
@@ -302,6 +319,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     setTransactions(d.transactions);
     setInvestments(d.investments);
     setPeriodLocks(d.periodLocks);
+    setOtherPeople(d.otherPeople ?? []);
     setSaveGoalCents(d.saveGoalCents ?? null);
   }, []);
 
@@ -508,11 +526,27 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     await reload();
   };
 
+  // --- dinheiro dos outros -----------------------------------
+  const addOtherPerson: FinanceApi['addOtherPerson'] = async (p) => {
+    const r = await apiFetch<{ id: UUID }>('/crud', { method: 'POST', body: JSON.stringify({ resource: 'otherPerson', walletId: requireWallet(), ...p }) });
+    return r.id;
+  };
+  const updateOtherPerson: FinanceApi['updateOtherPerson'] = async (id, patch) => {
+    await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'otherPerson', walletId: requireWallet(), id, ...patch }) });
+    await reload();
+  };
+  const removeOtherPerson: FinanceApi['removeOtherPerson'] = async (id) => {
+    await apiFetch('/crud', { method: 'DELETE', body: JSON.stringify({ resource: 'otherPerson', walletId: requireWallet(), id }) });
+    await reload();
+  };
+
   // --- transações --------------------------------------------
   const categorize: FinanceApi['categorize'] = async (ids, categoryId) => {
     const wid = requireWallet();
     const chosen = new Set(ids);
-    setTransactions((list) => list.map((t) => (chosen.has(t.id) ? { ...t, categoryId, categoryChosen: true } : t)));
+    setTransactions((list) => list.map((t) => (chosen.has(t.id) ? { ...t, categoryId, categoryChosen: true }
+      // a devolução acompanha a compra
+      : t.refundOf && chosen.has(t.refundOf) && !t.categoryChosen ? { ...t, categoryId } : t)));
     try {
       await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'transaction', walletId: wid, ids, categoryId }) });
     } catch (e) {
@@ -729,6 +763,8 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const everydaySpend = useCallback(() => core.everydaySpend(data), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
   const advice = useCallback(() => core.advice(data), [data]);
+  const othersBalances = useCallback(() => core.othersBalances(data), [data]);
+  const invoiceShare = useCallback((cardId: UUID, view: InvoiceView) => core.invoiceShare(data, cardId, view), [data]);
   const looseSpending = useCallback((month: number, year: number) => core.looseSpending(data, month, year), [data]);
   const budgetSummary = useCallback(
     (month: number, year: number): BudgetSummary => core.computeBudget(data, month, year), [data],
@@ -739,7 +775,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
 
   const value: FinanceApi = {
     loading, userId, profile, today, wallets, walletId, wallet, role, members,
-    accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, periodLocks, selectedMonth,
+    accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, periodLocks, otherPeople, selectedMonth,
     setWallet, setSelectedMonth, reload,
     cards: cardsMemo, spendingAccounts: spendingAccountsMemo, activeCategories: activeCategoriesMemo,
     categoryName, memberName, accountName,
@@ -750,6 +786,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     totalInvestedCents, budgetSummary, advice, looseSpending,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
+    addOtherPerson, updateOtherPerson, removeOtherPerson, othersBalances, invoiceShare,
     addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget, setSaveGoal,
     categorize, updateTransaction, deleteTransaction,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,

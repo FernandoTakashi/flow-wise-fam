@@ -1,10 +1,10 @@
 // Opções com desenho pros seletores: contas, cartões, categorias e pessoas.
-import { CircleDashed, Tag, Users } from 'lucide-react';
+import { CircleDashed, Tag, UserPlus, Users } from 'lucide-react';
 import { Badge } from '@/components/Row';
 import type { Option } from '@/components/Picker';
 import { accountTitle } from '@/components/bank/names';
 import { useFinance } from '@/contexts/FinanceContext';
-import { bankKey, WHO_JOINT, WHO_NONE } from '@/core';
+import { bankKey, otherWho, WHO_JOINT, WHO_NONE } from '@/core';
 import { iconFor } from '@/lib/icons';
 import type { Account, CategoryKind } from '@/types';
 
@@ -59,5 +59,21 @@ export function useWhoOptions(withJoint = true, accountId?: string): Option[] {
       value: WHO_JOINT, label: 'Os dois', icon: <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-muted"><Users className="h-5 w-5" /></span>,
     }] : []),
     ...(list.some((a) => !a.bank?.ownerId) ? [{ value: WHO_NONE, label: 'Sem definição', icon: <Badge name="?" /> }] : []),
+  ];
+}
+
+/** escolher isto abre o campo pra dizer o nome */
+export const NEW_PERSON = 'other:new';
+
+/** Gente de fora da carteira, pra juntar às opções de "Quem gastou". */
+export function useOtherOptions({ withNew = false, keep }: { withNew?: boolean; /** pessoa já escolhida: aparece mesmo com a conta encerrada */ keep?: string | null } = {}): Option[] {
+  const { otherPeople } = useFinance();
+  const group = 'De fora da carteira';
+  return [
+    ...otherPeople.filter((p) => !p.archived || p.id === keep).map((p) => ({ value: otherWho(p.id), label: p.name, group, icon: <Badge name={p.name} /> })),
+    ...(withNew ? [{
+      value: NEW_PERSON, label: 'Outra pessoa', hint: 'O dinheiro não é de quem usa este app', group,
+      icon: <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-muted"><UserPlus className="h-5 w-5" /></span>,
+    }] : []),
   ];
 }

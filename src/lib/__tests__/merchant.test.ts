@@ -19,6 +19,9 @@ describe('merchantName', () => {
     ['MP*LOJINHA TESTE', 'Lojinha Teste'],
     ['PAG*Padaria Teste', 'Padaria Teste'],
     ['LOJA TESTE*', 'Loja Teste'],
+    ['CANCELAMENTO DE COMPRA - Hotel Teste', 'Hotel Teste'],
+    ['CANCELAMENTO PARCIAL DE COMPRA - UBER *TRIP', 'Uber'],
+    ['Estorno de compra', 'Estorno de compra'],
     ['', 'Sem descrição'],
   ])('%s', (raw, out) => expect(merchantName(raw)).toBe(out));
 

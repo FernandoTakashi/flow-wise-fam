@@ -3,7 +3,8 @@
 // categoria se compara com o próprio normal; limite só existe se a pessoa quiser pôr um.
 import { computeInvoiceView } from './invoices';
 import { recurrenceOccurrences } from './recurrences';
-import { incomeFilter, spendTx } from './spending';
+import { theirPart } from './others';
+import { incomeTx, spendTx } from './spending';
 import type { Transaction } from '@/types';
 import type { FinanceData, UUID } from './types';
 
@@ -107,15 +108,16 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
   const spent = spend.filter(now);
 
   // cada lançamento conta uma vez, no mês dele; da previsão só entra o que ainda não virou lançamento
-  const received = d.transactions.filter(incomeFilter(d.accounts));
-  const real = new Set([...spend, ...received].map((t) => t.id));
+  const received = incomeTx(d.transactions, d.accounts);
+  const part = theirPart(d.accounts);
+  const real = new Set([...spend, ...received, ...d.transactions.filter(part)].map((t) => t.id));
   const expected = (kind: 'income' | 'expense') => recurrenceOccurrences(d, month, year)
     .filter((o) => o.recurrence.kind === kind && !(kind === 'expense' && o.onCard) && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
   const isFixed = fixedFilter(d);
 
   const fixedIncome = fixedIncomeCents(d, month, year);
   const income = expected('income') + sum(received.filter(now));
-  const invoices = d.accounts.filter((a) => a.kind === 'card' && !a.archived).map((card) => computeInvoiceView(d, card.id, month, year));
+  const invoices = d.accounts.filter((a) => a.kind === 'card' && !a.archived && !a.otherPersonId).map((card) => computeInvoiceView(d, card.id, month, year));
   // conta fixa no cartão ainda por vir conta no mês da fatura em que vai cair, não no do vencimento
   const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0);
   const bills = expected('expense') + billsOnCard + sum(spent.filter(isFixed));

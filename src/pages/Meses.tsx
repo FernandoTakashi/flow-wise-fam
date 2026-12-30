@@ -91,24 +91,28 @@ function Flow({ to, color, label, cents }: { to?: string; color: string; label: 
 }
 
 function useMonthInvoices(month: number, year: number) {
-  const { cards, invoiceView } = useFinance();
+  const { cards, invoiceView, invoiceShare } = useFinance();
   return useMemo(() => cards.map((card) => ({ card, view: invoiceView(card.id, month, year) }))
     .map((x) => ({ ...x, cents: Math.max(x.view.totalCents, x.view.totalCents + x.view.projectedCents - x.view.postedCents) }))
-    .filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents), [cards, invoiceView, month, year]);
+    // de outra pessoa sai da conta, mas não é gasto daqui
+    .map((x) => ({ ...x, oursCents: Math.max(0, x.cents - invoiceShare(x.card.id, x.view).theirProjectedCents) }))
+    .filter((x) => x.cents > 0).sort((a, b) => b.oursCents - a.oursCents || b.cents - a.cents), [cards, invoiceView, invoiceShare, month, year]);
 }
 
 function Invoices({ month, year, future }: { month: number; year: number; future: boolean }) {
+  const { otherPeople } = useFinance();
   const list = useMonthInvoices(month, year);
+  const user = (card: Account) => otherPeople.find((p) => p.id === card.otherPersonId)?.name;
   const [open, setOpen] = useState<{ card: Account; view: InvoiceView } | null>(null);
   const shown = useLast(open);
   const mes = MONTHS_PT[month].toLowerCase();
   if (list.length === 0) return null;
   return (
     <section>
-      <H2 aside={formatBRL(list.reduce((s, x) => s + x.cents, 0))}>Faturas de {mes}</H2>
+      <H2 aside={formatBRL(list.reduce((s, x) => s + x.oursCents, 0))}>Faturas de {mes}</H2>
       {list.map(({ card, view, cents }) => (
-        <Row key={card.id} bank={bankKey(card)} card name={accountLabel(card)} sub={invoiceWhen(view)} late={view.phase === 'late'}
-          value={formatBRL(cents)} onClick={() => setOpen({ card, view })} />
+        <Row key={card.id} bank={bankKey(card)} card name={accountLabel(card)} sub={user(card) ? `de ${user(card)}, fora da soma` : invoiceWhen(view)} late={view.phase === 'late'}
+          tone={card.otherPersonId ? 'soft' : undefined} value={formatBRL(cents)} onClick={() => setOpen({ card, view })} />
       ))}
       {future && <p className="mt-3 text-[15px] text-muted-foreground">São as parcelas e os fixos já conhecidos.</p>}
       <Sheet open={!!open} onClose={() => setOpen(null)} title={shown ? `${accountLabel(shown.card)}, ${mes}` : ''}>
@@ -159,7 +163,7 @@ function Fixos({ month, year, future }: { month: number; year: number; future: b
 
 function Spent({ month, year }: { month: number; year: number }) {
   const undetailed = useMonthInvoices(month, year)
-    .reduce((s, { view }) => s + (view.invoice?.bankTotalCents != null ? view.totalCents - view.postedCents : 0), 0);
+    .filter((x) => !x.card.otherPersonId).reduce((s, { view }) => s + (view.invoice?.bankTotalCents != null ? view.totalCents - view.postedCents : 0), 0);
   return <Spending month={month} year={year} undetailedCents={undetailed} />;
 }
 
@@ -175,7 +179,7 @@ function Bar({ name, cents, top, tone = 'bg-ink' }: { name: string; cents: numbe
 /** Mês que ainda não chegou: de onde sai o gasto previsto. */
 function Expected({ m }: { m: TimelineMonth }) {
   const { everydaySpend } = useFinance();
-  const invoices = useMonthInvoices(m.month, m.year).reduce((s, x) => s + x.cents, 0);
+  const invoices = useMonthInvoices(m.month, m.year).reduce((s, x) => s + x.oursCents, 0);
   const spend = everydaySpend();
   const everyday = spend.cardCents + spend.accountCents;
   const fixed = Math.max(0, m.outCents - invoices - everyday);

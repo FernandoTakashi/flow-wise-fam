@@ -113,6 +113,7 @@ export async function interpret(text: string, ctx: WalletContext): Promise<BotAc
         '- "consulta": pergunta sobre dinheiro (saldo, quanto gastei/recebi, o que falta pagar, fatura, últimos gastos, quanto ainda posso gastar, onde economizar). ' +
         'Responda em `reply`, curto e direto, usando SÓ os números do estado. Se o estado não tem a resposta, diga isso. ' +
         '"Quanto posso gastar" = orcamento.aindaPodeGastar (negativo = já passou do que cabia); o plano é contas fixas até 50% da renda, dia a dia até 30% e guardar 20%. ' +
+        '`dinheiroDosOutros` é de gente de fora: nunca conte como renda nem gasto daqui. ' +
         '"Onde gastei mais" = gastosPorCategoria. Pra dicas de economia, use `sugestoes`. ' +
         '`livre` é o que sobra na conta depois das contas até a data; não confunda com o orçamento.\n' +
         '- "lancamento": a mensagem descreve um gasto ou recebimento com valor. Preencha `entry` (ids EXATOS das listas; ' +

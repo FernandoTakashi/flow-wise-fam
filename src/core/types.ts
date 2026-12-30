@@ -2,7 +2,7 @@
 // entrada de todos os seletores puros de `src/core`.
 import type {
   Account, CardInvoice, Category, CategoryBudget, Investment, PeriodLock, Recurrence,
-  Transaction, WalletMember, UUID, InvoiceStatus,
+  OtherPerson, Transaction, WalletMember, UUID, InvoiceStatus,
 } from '@/types';
 
 export type { UUID };
@@ -18,6 +18,8 @@ export interface FinanceData {
   investments: Investment[];
   members: WalletMember[];
   periodLocks: PeriodLock[];
+  /** gente de fora cujo dinheiro passa pela carteira */
+  otherPeople?: OtherPerson[];
   /** quanto guardar por mês; vazio = sugestão pela renda */
   saveGoalCents?: number | null;
   /** data-corrente (America/Sao_Paulo), yyyy-mm-dd */
@@ -81,4 +83,6 @@ export interface MonthSummary {
   cardBillCents: number;
   cardOpenCents: number;
   cashBalanceCents: number;
+  /** fatura de outra pessoa que ainda sai da nossa conta (não é gasto nosso) */
+  othersPendingCents: number;
 }

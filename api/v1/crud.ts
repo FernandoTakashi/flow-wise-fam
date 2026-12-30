@@ -1,6 +1,6 @@
 // POST/PATCH/DELETE /api/v1/crud   body: { resource, walletId, ... }
 // resource: 'transaction' | 'recurrence' | 'account' | 'category' | 'categoryBudget'
-//         | 'wallet' | 'member' | 'settings'
+//         | 'wallet' | 'member' | 'settings' | 'otherPerson'
 //
 // Um único endpoint pro CRUD de todos os recursos da carteira — o plano
 // Hobby da Vercel limita a 12 Serverless Functions por deployment, então em
@@ -38,6 +38,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       case 'wallet': await wallet(req, res, db, user.id, walletId, body); return;
       case 'member': await member(req, res, db, user.id, walletId, body); return;
       case 'settings': await settings(req, res, db, walletId, body); return;
+      case 'otherPerson': await otherPerson(req, res, db, walletId, body); return;
       default: res.status(400).json({ error: 'invalid_resource' });
     }
   } catch (e) {
@@ -157,6 +158,10 @@ async function account(req: VercelRequest, res: VercelResponse, db: any, walletI
     if (body.dueDay !== undefined) row.due_day = body.dueDay;
     if (body.creditLimitCents !== undefined) row.credit_limit_cents = body.creditLimitCents;
     if (body.archived !== undefined) row.archived = body.archived;
+    if (body.otherPersonId !== undefined) {
+      if (body.otherPersonId && !(await requireRowInWallet(db, res, 'other_people', body.otherPersonId, walletId))) return;
+      row.other_person_id = body.otherPersonId;
+    }
     const { error } = await db.from('accounts').update(row).eq('id', body.id);
     if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }
     res.status(200).json({ ok: true });
@@ -308,6 +313,46 @@ async function member(req: VercelRequest, res: VercelResponse, db: any, userId: 
     if (targetUserId === userId) { res.status(400).json({ error: 'operation_failed', detail: 'Use "sair da carteira" para remover a si mesmo.' }); return; }
     const { error } = await db.from('wallet_members').delete().eq('wallet_id', walletId).eq('user_id', targetUserId);
     if (error) { res.status(400).json({ error: 'operation_failed', detail: error.message }); return; }
+    res.status(200).json({ ok: true });
+    return;
+  }
+  res.status(405).json({ error: 'method_not_allowed' });
+}
+
+// --- otherPerson (dinheiro de gente de fora que passa pela carteira) ---
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function otherPerson(req: VercelRequest, res: VercelResponse, db: any, walletId: string, body: Body) {
+  const name = typeof body.name === 'string' ? body.name.trim() : undefined;
+  if (name === '' || (body.since !== undefined && !ISO_DAY.test(String(body.since)))) { res.status(400).json({ error: 'invalid_person' }); return; }
+  if (req.method === 'POST') {
+    if (!name || !body.since) { res.status(400).json({ error: 'missing_fields' }); return; }
+    const { data, error } = await db.from('other_people').insert({ wallet_id: walletId, name, since: body.since }).select('id').single();
+    if (error) { res.status(400).json({ error: 'insert_failed', detail: error.message }); return; }
+    res.status(200).json({ ok: true, id: data.id });
+    return;
+  }
+  if (!body.id) { res.status(400).json({ error: 'missing_id' }); return; }
+  if (!(await requireRowInWallet(db, res, 'other_people', body.id, walletId))) return;
+  if (req.method === 'PATCH') {
+    const row: Record<string, unknown> = {};
+    if (name !== undefined) row.name = name;
+    if (body.since !== undefined) row.since = body.since;
+    if (body.archived !== undefined) row.archived = !!body.archived;
+    const { error } = await db.from('other_people').update(row).eq('id', body.id);
+    if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }
+    res.status(200).json({ ok: true });
+    return;
+  }
+  if (req.method === 'DELETE') {
+    // com algo marcado só encerra: o que passou continua fora dos nossos gastos
+    const used = await Promise.all(['accounts', 'transactions'].map((t) => db.from(t).select('id', { count: 'exact', head: true }).eq('other_person_id', body.id)));
+    const failed = used.find((r) => r.error);
+    if (failed) { res.status(500).json({ error: 'db_error', detail: failed.error.message }); return; }
+    const { error } = used.some((r) => (r.count ?? 0) > 0)
+      ? await db.from('other_people').update({ archived: true }).eq('id', body.id)
+      : await db.from('other_people').delete().eq('id', body.id);
+    if (error) { res.status(400).json({ error: 'delete_failed', detail: error.message }); return; }
     res.status(200).json({ ok: true });
     return;
   }

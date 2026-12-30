@@ -2,6 +2,7 @@ import { addDaysISO, isoParts } from '@/lib/dates';
 import { accountLabel } from './banks';
 import { cards, cashBalanceCents } from './balances';
 import { computeInvoiceView } from './invoices';
+import { heldCents } from './othersBalance';
 import { recurrenceOccurrences } from './recurrences';
 import type { FinanceData, InvoiceView } from './types';
 
@@ -24,7 +25,9 @@ export interface CashEvent {
 export interface CashAhead {
   /** quanto dá pra gastar sem faltar pra nenhuma conta; negativo = quanto falta */
   freeCents: number;
+  /** o que há nas contas, já sem o dinheiro guardado de outras pessoas */
   startCents: number;
+  heldCents: number;
   /** o que acontece até o ponto mais apertado, em ordem */
   events: CashEvent[];
   /** a entrada que alivia; null = nenhuma prevista */
@@ -84,7 +87,8 @@ export function cashAhead(d: FinanceData): CashAhead {
   // no mesmo dia a conta sai antes: é o cenário seguro
   events.sort((a, b) => a.dateISO.localeCompare(b.dateISO) || a.cents - b.cents);
 
-  const startCents = cashBalanceCents(d);
+  const held = heldCents(d);
+  const startCents = cashBalanceCents(d) - held;
   let balance = startCents;
   let freeCents = startCents;
   let tightest = 0;
@@ -94,7 +98,7 @@ export function cashAhead(d: FinanceData): CashAhead {
   });
   const next = events.slice(tightest).find((e) => e.cents > 0) ?? null;
   return {
-    freeCents, startCents, events: events.slice(0, tightest), next,
+    freeCents, startCents, heldCents: held, events: events.slice(0, tightest), next,
     later: events.slice(tightest).filter((e) => e !== next),
   };
 }

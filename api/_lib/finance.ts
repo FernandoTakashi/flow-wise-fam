@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { admin } from './supabaseAdmin.js';
 import { bankManagedSince } from './bankImport.js';
 import { matchTextFrom } from './bankReconcile.js';
+import { purchaseKey } from './core.generated.js';
 import {
   addMonthsISO, invoiceDates, isoParts, recurrenceDueISO, resolveInvoiceRef, splitInstallments,
 } from './shared.js';
@@ -395,13 +396,17 @@ export interface EntryPatch {
   refYear?: number;
   /** Orçamento 50/30/20: sobrescreve o grupo da categoria só pra este lançamento. */
   budgetGroup?: 'necessidade' | 'desejo' | null;
+  /** de alguém de fora da carteira; null = é nosso */
+  otherPersonId?: string | null;
+  /** quanto é dessa pessoa: null = tudo, 0 = nada (compra nossa no cartão que ela usa) */
+  otherCents?: number | null;
 }
 
 /** Atualiza um lançamento avulso. Espelha updateTransaction do FinanceContext. */
 export async function updateEntry(bundle: WalletBundle, walletId: string, id: string, patch: EntryPatch): Promise<void> {
   const db = admin();
   const { data: current, error: curErr } = await db.from('transactions')
-    .select('id, kind, date, account_id, recurrence_id, occ_month, occ_year, source, category_id')
+    .select('id, kind, date, account_id, recurrence_id, occ_month, occ_year, source, category_id, amount_cents, description, ref_month, ref_year, installment_no, installment_of')
     .eq('id', id).eq('wallet_id', walletId).maybeSingle();
   if (curErr) throw curErr;
   if (!current) throw new Error('Lançamento não encontrado.');
@@ -427,13 +432,17 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
   if (patch.shared !== undefined) row.shared = current.kind === 'income' ? false : patch.shared;
   if (patch.budgetGroup !== undefined) row.budget_group = patch.budgetGroup;
 
+  const mark = await otherMark(walletId, Number(current.amount_cents), patch);
+  Object.assign(row, mark);
+
   const nextDate = patch.dateISO ?? current.date;
   const nextAccountId = patch.accountId ?? current.account_id;
   if (patch.dateISO !== undefined) row.date = patch.dateISO;
   if (patch.accountId !== undefined) row.account_id = patch.accountId;
 
   const acc = bundle.accounts.find((a) => a.id === nextAccountId);
-  if (current.kind === 'income' && acc?.kind === 'card') {
+  // a devolução que veio do banco é uma entrada no cartão, e dá pra classificar
+  if (current.kind === 'income' && acc?.kind === 'card' && current.source !== 'import') {
     throw new Error('Receita não pode ser lançada numa conta de cartão.');
   }
   if (patch.dateISO !== undefined || patch.accountId !== undefined) {
@@ -459,9 +468,59 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
 
   const { error } = await db.from('transactions').update(row).eq('id', id);
   if (error) throw error;
+  if (mark && (current.installment_of ?? 0) > 1) await markOtherParcels(walletId, current, mark);
 }
 
 const IDS_PER_CALL = 100;
+
+interface OtherMark { other_person_id?: string | null; other_cents?: number | null }
+
+/** De quem é o lançamento, conferido. Null = o pedido não fala disso. */
+async function otherMark(walletId: string, amountCents: number, patch: EntryPatch): Promise<OtherMark | null> {
+  if (patch.otherPersonId === undefined && patch.otherCents === undefined) return null;
+  const mark: OtherMark = {};
+  if (patch.otherPersonId !== undefined) {
+    if (patch.otherPersonId) {
+      const { data, error } = await admin().from('other_people').select('id').eq('id', patch.otherPersonId).eq('wallet_id', walletId).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('Pessoa não encontrada.');
+    }
+    mark.other_person_id = patch.otherPersonId;
+  }
+  if (patch.otherCents !== undefined) {
+    if (patch.otherCents !== null && !(Number.isInteger(patch.otherCents) && patch.otherCents >= 0 && patch.otherCents <= amountCents)) {
+      throw new Error('A parte da outra pessoa precisa caber no valor do lançamento.');
+    }
+    mark.other_cents = patch.otherCents;
+  }
+  return mark;
+}
+
+interface ParcelRow {
+  id: string; account_id: string; description: string | null; ref_month: number; ref_year: number;
+  installment_no: number | null; installment_of: number | null;
+}
+const keyOfRow = (r: ParcelRow) => purchaseKey({
+  description: r.description ?? '', installmentNo: r.installment_no, installmentOf: r.installment_of, refMonth: r.ref_month, refYear: r.ref_year,
+});
+
+/** As outras parcelas da compra são da mesma pessoa. Mês fechado fica como está. */
+async function markOtherParcels(walletId: string, current: ParcelRow, mark: OtherMark): Promise<void> {
+  const db = admin();
+  const [parcels, locks] = await Promise.all([
+    db.from('transactions').select('id, account_id, description, ref_month, ref_year, installment_no, installment_of')
+      .eq('wallet_id', walletId).eq('account_id', current.account_id).eq('installment_of', current.installment_of),
+    db.from('period_locks').select('ref_month, ref_year').eq('wallet_id', walletId),
+  ]);
+  for (const r of [parcels, locks]) if (r.error) throw r.error;
+  const locked = new Set((locks.data ?? []).map((l) => `${l.ref_year}-${l.ref_month}`));
+  const key = keyOfRow(current);
+  const ids = ((parcels.data ?? []) as ParcelRow[])
+    .filter((r) => r.id !== current.id && keyOfRow(r) === key && !locked.has(`${r.ref_year}-${r.ref_month}`)).map((r) => r.id);
+  if (ids.length === 0) return;
+  const { error } = await db.from('transactions').update(mark).in('id', ids);
+  if (error) throw error;
+}
 
 /**
  * Diz o que são vários gastos de uma vez. Conta como escolha mesmo quando a categoria não

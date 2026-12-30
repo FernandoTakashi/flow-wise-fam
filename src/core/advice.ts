@@ -3,7 +3,9 @@
 import { isoParts, MONTHS_PT } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
 import { computeBudget, fixedFilter, type BudgetSummary } from './budget';
+import { ownOfEntry } from './others';
 import { topPlaces } from './places';
+import { netOfRefunds } from './refunds';
 import { spendTx } from './spending';
 import type { FinanceData, UUID } from './types';
 
@@ -99,7 +101,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
     && !/^outros$|assinatura/.test(plain(r.name).trim()) && r.spentCents > r.fixedCents)
     .sort((a, c) => c.overCents - a.overCents).slice(0, MAX_CATEGORIES);
   for (const r of loud) {
-    const top = topPlaces(everyday.filter((t) => t.categoryId === r.categoryId))[0];
+    const top = topPlaces(netOfRefunds(everyday.filter((t) => t.categoryId === r.categoryId)))[0];
     out.push({
       key: `category:${r.categoryId}`, kind: 'category', category: { id: r.categoryId!, name: r.name },
       title: `${r.name}: ${formatBRL(r.overCents)} acima do ${r.limitCents != null ? 'limite' : 'costume'}`,
@@ -108,7 +110,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
   }
 
   // --- compras pequenas que viram uma grande ---
-  const small = topPlaces(everyday).find((p) => p.count >= SMALL_COUNT && p.cents >= SMALL_TOTAL_CENTS && p.cents / p.count <= SMALL_CENTS);
+  const small = topPlaces(netOfRefunds(everyday)).find((p) => p.count >= SMALL_COUNT && p.cents >= SMALL_TOTAL_CENTS && p.cents / p.count <= SMALL_CENTS);
   if (small) {
     out.push({
       key: `place:${small.key}`, kind: 'place', place: small.name, title: `${small.name}: ${times(small.count)}, ${formatBRL(small.cents)}`,
@@ -118,7 +120,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
 
   // --- assinaturas somadas ---
   const subs = d.categories.find((c) => c.kind === 'expense' && /assinatura/.test(plain(c.name)));
-  const services = subs ? topPlaces(spent.filter((t) => t.categoryId === subs.id)) : [];
+  const services = subs ? topPlaces(netOfRefunds(spent.filter((t) => t.categoryId === subs.id))) : [];
   if (subs && services.length >= MIN_SUBSCRIPTIONS) {
     const sum = services.reduce((s, p) => s + p.cents, 0);
     out.push({
@@ -130,6 +132,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
   // --- conta fixa que subiu ---
   const raises = d.recurrences.filter((r) => r.active && r.kind === 'expense' && !r.installmentsTotal).flatMap((r) => {
     const paid = d.transactions.filter((t) => t.recurrenceId === r.id && t.source === 'import' && t.amountCents > 0 && t.date <= d.today)
+      .map((t) => ({ ...t, amountCents: ownOfEntry(t) })).filter((t) => t.amountCents > 0)
       .sort((a, c) => c.date.localeCompare(a.date));
     const [last, ...rest] = paid;
     const before = rest.slice(0, 3);

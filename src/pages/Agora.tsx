@@ -9,6 +9,7 @@ import { CardWallet } from '@/components/bank/CardWallet';
 import { BigMoney } from '@/components/BigMoney';
 import { FixoIcon } from '@/components/FixoIcon';
 import { FixoQuestions } from '@/components/FixoQuestions';
+import { OthersSection } from '@/components/others/People';
 import { MonthPlan } from '@/components/plan/MonthPlan';
 import { FixoSheet, type FixoRef } from '@/components/FixoSheet';
 import { fixoWhen } from '@/components/fixoText';
@@ -43,7 +44,7 @@ export default function Agora() {
     );
   }
 
-  const { freeCents, events, next, later } = ahead;
+  const { freeCents, heldCents, events, next, later } = ahead;
   const short = freeCents < 0;
   const all = [...events, ...(next ? [next] : []), ...later];
   const rows = more ? all : all.slice(0, PREVIEW);
@@ -67,7 +68,7 @@ export default function Agora() {
   const shown = day ? day.cents : freeCents;
   const nameOf = (e: CashEvent) => (e.source === 'scheduled' ? merchantName(e.label) : e.label);
   const dayText = (list: CashEvent[]) => {
-    if (list.length === 0) return 'O que está nas contas neste momento.';
+    if (list.length === 0) return heldCents > 0 ? `O que está nas contas, sem os ${formatBRL(heldCents)} que são de outra pessoa.` : 'O que está nas contas neste momento.';
     const sum = list.reduce((a, e) => a + e.cents, 0);
     const big = [...list].sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents))[0];
     return `${sum < 0 ? 'Sai' : 'Entra'} ${formatBRL(Math.abs(sum))}: ${nameOf(big)}${list.length > 1 ? ` e mais ${list.length - 1}` : ''}.`;
@@ -83,6 +84,7 @@ export default function Agora() {
         <BigMoney cents={shown} signed={!!day} className={cn(shown < 0 && 'text-primary')} />
         <p className="mt-1 min-h-[45px] max-w-[44ch] text-[15px] text-muted-foreground">
           {day ? dayText(day.events) : short ? 'O saldo de hoje não cobre tudo que sai antes da próxima entrada.' : 'É o que sobra depois de pagar tudo até lá.'}
+          {!day && heldCents > 0 && ` Já sem os ${formatBRL(heldCents)} que você guarda para outra pessoa.`}
         </p>
         <BalancePath points={points} picked={picked} onPick={setPicked} />
 
@@ -110,6 +112,7 @@ export default function Agora() {
       </div>
       <div className="lg:-mt-6">
         <AccountTiles />
+        <OthersSection />
         {cards.length > 0 && <><H2>Cartões</H2><div className="pt-1.5"><CardWallet openId={openCard} onOpen={setOpenCard} /></div></>}
       </div>
       <FixoSheet fixo={fixo} onClose={() => setFixo(null)} />

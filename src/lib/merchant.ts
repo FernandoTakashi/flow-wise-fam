@@ -26,7 +26,8 @@ const pretty = (s: string): string => {
 };
 
 export function merchantName(raw: string): string {
-  const text = (raw ?? '').trim();
+  // a devolução traz o nome da loja depois do aviso: quem mostra diz que foi cancelada
+  const text = (raw ?? '').trim().replace(/^(cancelamento|estorno)( parcial)? de compra\s*[-|:]\s*(?=\S)/i, '');
   if (!text) return 'Sem descrição';
   const [head, ...rest] = text.split('|');
   const who = rest.join(' ').trim();

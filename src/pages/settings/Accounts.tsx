@@ -17,10 +17,11 @@ import { useRun } from '@/hooks/use-run';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { Account } from '@/types';
+import { CardUser } from '@/components/others/CardUser';
 import { NameForm } from './Wallets';
 
 export function Accounts() {
-  const { spendingAccounts, cards, accountBalanceCents } = useFinance();
+  const { accounts, spendingAccounts, cards, accountBalanceCents } = useFinance();
   const option = useAccountOption();
   const [open, setOpen] = useState<Account | null>(null);
   const [adding, setAdding] = useState(false);
@@ -42,7 +43,7 @@ export function Accounts() {
       {list('Contas', spendingAccounts)}
       {list('Cartões', cards)}
       <Sheet open={!!open} onClose={() => setOpen(null)} title={shown ? option(shown).label : ''}>
-        {shown && <AccountDetail key={shown.id} account={shown} onDone={() => setOpen(null)} />}
+        {shown && <AccountDetail key={shown.id} account={accounts.find((a) => a.id === shown.id) ?? shown} onDone={() => setOpen(null)} />}
       </Sheet>
       <Sheet open={adding} onClose={() => setAdding(false)} title="Nova conta">{adding && <NewAccount onDone={() => setAdding(false)} />}</Sheet>
     </>
@@ -63,6 +64,7 @@ function AccountDetail({ account: a, onDone }: { account: Account; onDone: () =>
         {limit != null && <Fact label="Limite" value={formatBRL(limit)} />}
         {card && a.closingDay && <Fact label="Fecha perto do dia" value={a.closingDay} />}
         {card && a.dueDay && <Fact label="Vence no dia" value={a.dueDay} />}
+        {card && <CardUser card={a} />}
         <p className="mt-4 text-[15px] text-muted-foreground">O banco mantém tudo isso em dia.</p>
         <Button asChild variant="secondary" className="mt-4 w-full"><Link to="/ajustes/bancos">Ver a ligação com o banco</Link></Button>
       </div>

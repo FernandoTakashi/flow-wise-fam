@@ -1,4 +1,5 @@
 // Como cada lançamento do banco aparece no extrato: conta e cartão numa lista só, por dia.
+import { theirPart } from '@/core/others';
 import type { Account, Transaction } from '@/types';
 import { addDaysISO, formatDayMonthShort, isoParts, parseISO } from './dates';
 
@@ -16,6 +17,17 @@ export function flowOf(t: Transaction, cardIds: Set<string>): Flow {
   if (t.kind === 'transfer') return 'move';
   if (t.kind === 'expense') return 'out';
   return cardIds.has(t.accountId) ? 'refund' : 'in';
+}
+
+/** Quanto entrou e saiu do que está na tela, só com o que é nosso (ou só com o de `personId`); a devolução abate o que saiu. */
+export function flowTotals(rows: Transaction[], accounts: Pick<Account, 'id' | 'kind' | 'otherPersonId'>[], personId?: string | null): { in: number; out: number } {
+  const cardIds = cardIdsOf(accounts); const part = theirPart(accounts);
+  return rows.reduce((s, t) => {
+    const flow = flowOf(t, cardIds); const theirs = part(t);
+    const cents = personId ? (theirs?.personId === personId ? theirs.cents : 0) : t.amountCents - (theirs?.cents ?? 0);
+    if (flow === 'in') s.in += cents; else if (flow === 'out') s.out += cents; else if (flow === 'refund') s.out -= cents;
+    return s;
+  }, { in: 0, out: 0 });
 }
 
 const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];

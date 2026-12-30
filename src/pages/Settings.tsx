@@ -1,7 +1,7 @@
 // Ajustes: uma lista curta, e cada assunto na própria tela (/ajustes/<assunto>).
 import type { ComponentType } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { CalendarCheck, CreditCard, Landmark, Send, Tag, User, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, CreditCard, HandCoins, Landmark, Send, Tag, User, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { BankConnections } from '@/components/BankConnections';
 import { NavRow } from '@/components/ListRow';
@@ -12,6 +12,7 @@ import { firstName } from '@/components/bank/names';
 import { Accounts } from './settings/Accounts';
 import { Categories } from './settings/Categories';
 import { Months } from './settings/Months';
+import { Others } from './settings/Others';
 import { People } from './settings/People';
 import { ProfilePage } from './settings/ProfilePage';
 import { Wallets } from './settings/Wallets';
@@ -27,6 +28,7 @@ const SECTIONS: Record<string, Section[]> = {
   'Você e a casa': [
     { slug: 'perfil', label: 'Seu perfil', Icon: User, Page: ProfilePage, old: 'perfil' },
     { slug: 'pessoas', label: 'Pessoas', Icon: Users, Page: People, old: 'membros' },
+    { slug: 'outros', label: 'Dinheiro dos outros', Icon: HandCoins, Page: Others, old: 'outros' },
     { slug: 'carteiras', label: 'Carteiras', Icon: Wallet, Page: Wallets, old: 'carteiras' },
     { slug: 'telegram', label: 'Telegram', Icon: Send, Page: TelegramPage, old: 'telegram' },
   ],
@@ -54,7 +56,7 @@ function TelegramPage() {
 }
 
 function Home() {
-  const { accounts, activeCategories, members, periodLocks, profile, wallet, wallets } = useFinance();
+  const { accounts, activeCategories, members, otherPeople, periodLocks, profile, wallet, wallets } = useFinance();
   const live = accounts.filter((a) => !a.archived);
   const banks = live.filter((a) => a.bank).length;
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -65,6 +67,7 @@ function Home() {
     meses: periodLocks.length > 0 ? plural(periodLocks.length, 'mês fechado', 'meses fechados') : 'Trave o que já conferiu',
     perfil: profile?.name ?? '',
     pessoas: members.map((m) => firstName(m.profile?.name ?? '?')).join(' e '),
+    outros: otherPeople.filter((p) => !p.archived).map((p) => p.name).join(' e ') || 'O que passa por aqui e não é seu',
     carteiras: wallets.length > 1 ? `Usando ${wallet?.name}, de ${wallets.length}` : wallet?.name ?? '',
     telegram: 'Lembretes das contas do dia',
   };

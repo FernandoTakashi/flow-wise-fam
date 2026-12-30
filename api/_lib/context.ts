@@ -1,7 +1,7 @@
 // Retrato compacto da carteira para o "cérebro" do bot (Haiku). Só leitura. Os números saem
 // do mesmo núcleo do app, então o Telegram nunca responde um valor diferente do da tela.
 import {
-  accountBalanceCents, advice, cards, cashAhead, computeBudget, computeInvoiceView, looseSpending, monthSummary,
+  accountBalanceCents, advice, cards, cashAhead, computeBudget, computeInvoiceView, looseSpending, monthSummary, othersBalances,
   recurrenceOccurrences, spendingAccounts,
 } from './core.generated.js';
 import { loadFinance, looseTotalText, MES } from './plan.js';
@@ -23,6 +23,8 @@ export interface WalletContext {
     aindaPodeGastar: string; guardado: string; metaDeGuardar: string;
   };
   gastosPorCategoria: { categoria: string; valor: string }[];
+  /** dinheiro de gente de fora que passa pela carteira: não é renda nem gasto daqui */
+  dinheiroDosOutros: { pessoa: string; situacao: string }[];
   semCategoriaCerta: string;
   sugestoes: string[];
   fixosAPagar: { recurrenceId: string; descricao: string; valor: string; dia: number; parcela: string | null }[];
@@ -62,6 +64,9 @@ export async function buildWalletContext(walletId: string, todayISO: string): Pr
       guardado: formatBRL(b.investedThisMonthCents), metaDeGuardar: formatBRL(b.saveTargetCents),
     },
     gastosPorCategoria: b.rows.filter((r) => r.spentCents > 0).map((r) => ({ categoria: r.name, valor: formatBRL(r.spentCents) })),
+    dinheiroDosOutros: othersBalances(d).filter((o) => o.cents !== 0).map((o) => ({
+      pessoa: o.person.name, situacao: o.cents > 0 ? `está guardado com a gente: ${formatBRL(o.cents)}` : `deve para a gente: ${formatBRL(-o.cents)}`,
+    })),
     semCategoriaCerta: looseTotalText(looseSpending(d, m, y)),
     sugestoes: advice(d, b).map((a) => `${a.title}. ${a.text}`),
     fixosAPagar: open.filter((o) => o.recurrence.kind === 'expense').map((o) => ({

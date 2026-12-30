@@ -1,8 +1,10 @@
 // Linhas do banco → domínio, num lugar só: a tela e o Telegram leem a carteira do mesmo jeito.
 import { attachBanks } from '@/core/banks';
+import { spreadMarks } from '@/core/others';
+import { linkRefunds } from '@/core/refunds';
 import type { FinanceData } from '@/core/types';
 import type {
-  Account, CardInvoice, Category, CategoryBudget, Investment, PeriodLock, Profile, Recurrence, Transaction, Wallet, WalletMember,
+  Account, CardInvoice, Category, CategoryBudget, Investment, OtherPerson, PeriodLock, Profile, Recurrence, Transaction, Wallet, WalletMember,
 } from '@/types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -19,7 +21,10 @@ export const mapAccount = (r: any): Account => ({
   openingBalanceCents: Number(r.opening_balance_cents ?? 0),
   closingDay: r.closing_day, dueDay: r.due_day,
   creditLimitCents: r.credit_limit_cents == null ? null : Number(r.credit_limit_cents),
-  archived: !!r.archived,
+  archived: !!r.archived, otherPersonId: r.other_person_id ?? null,
+});
+export const mapOtherPerson = (r: any): OtherPerson => ({
+  id: r.id, walletId: r.wallet_id, name: r.name, since: r.since, archived: !!r.archived,
 });
 const cents = (v: any): number | null => (v == null ? null : Number(v));
 export const mapBankRow = (r: any) => ({
@@ -59,6 +64,7 @@ export const mapTransaction = (r: any): Transaction => ({
   installmentGroup: r.installment_group, installmentNo: r.installment_no, installmentOf: r.installment_of,
   transferPeerId: r.transfer_peer_id, transferCredit: !!r.transfer_credit, investMove: !!r.invest_move, budgetGroup: r.budget_group ?? null,
   fixoDismissed: !!r.recurrence_unlinked_at, categoryChosen: !!r.category_user_at,
+  otherPersonId: r.other_person_id ?? null, otherCents: r.other_cents == null ? null : Number(r.other_cents),
   note: r.note, shared: !!r.shared, createdBy: r.created_by, source: r.source ?? 'app',
   splits: (r.transaction_splits ?? []).map((s: any) => ({
     id: s.id, transactionId: s.transaction_id, memberId: s.member_id, shareCents: Number(s.share_cents),
@@ -82,20 +88,23 @@ export interface SnapshotRows {
   invoices: unknown[]; transactions: unknown[]; investments: unknown[];
   /** ausente quando a API publicada ainda é a versão anterior */
   bankAccounts?: unknown[];
+  otherPeople?: unknown[];
   settings?: { save_goal_cents?: number | null } | null;
   periodLocks: unknown[]; locksError?: string;
 }
 
 /** Retrato pronto pros seletores de `src/core`. */
 export function toFinanceData(rows: SnapshotRows, today: string): FinanceData {
+  const accounts = attachBanks(rows.accounts.map(mapAccount), (rows.bankAccounts ?? []).map(mapBankRow));
   return {
     members: rows.members.map(mapMember),
-    accounts: attachBanks(rows.accounts.map(mapAccount), (rows.bankAccounts ?? []).map(mapBankRow)),
+    accounts,
     categories: rows.categories.map(mapCategory),
     categoryBudgets: rows.categoryBudgets.map(mapCategoryBudget),
     recurrences: rows.recurrences.map(mapRecurrence),
     invoices: rows.invoices.map(mapInvoice),
-    transactions: rows.transactions.map(mapTransaction),
+    transactions: linkRefunds(spreadMarks(rows.transactions.map(mapTransaction)), accounts),
+    otherPeople: (rows.otherPeople ?? []).map(mapOtherPerson),
     investments: rows.investments.map(mapInvestment),
     periodLocks: rows.periodLocks.map(mapLock),
     saveGoalCents: rows.settings?.save_goal_cents ?? null,

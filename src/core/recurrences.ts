@@ -1,4 +1,5 @@
 import { dayOfMonthISO, isoParts, recurrenceDueISO } from '@/lib/dates';
+import { ownOfEntry } from './others';
 import type { FinanceData, OccurrenceView } from './types';
 
 /** Ocorrências das recorrências ativas num mês, com status da baixa. */
@@ -21,7 +22,7 @@ export function recurrenceOccurrences(d: FinanceData, month: number, year: numbe
         dueDateISO: recurrenceDueISO(year, month, r.day),
         txId: tx?.id ?? null,
         status: tx ? (tx.status === 'cleared' ? 'paid' : 'pending') : 'none',
-        amountCents: tx?.amountCents ?? r.amountCents,
+        amountCents: tx ? ownOfEntry(tx) : r.amountCents,
         estimatedCents: r.amountCents,
         onCard: acc?.kind === 'card',
         installmentNo,

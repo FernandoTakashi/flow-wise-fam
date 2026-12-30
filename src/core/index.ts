@@ -29,7 +29,11 @@ export {
 export type { WhoOf } from './members';
 export { totalInvestedCents, investmentTitle, investmentRate } from './investments';
 export { isPeriodLocked } from './guards';
-export { spendFilter, spendTx } from './spending';
+export { incomeTx, spendFilter, spendTx } from './spending';
+export { otherWho, ownShare, personOfWho, purchaseKey, spreadMarks, theirPart } from './others';
+export { heldCents, invoiceShare, othersBalances } from './othersBalance';
+export type { InvoiceShare, OtherBalance, OtherEntry } from './othersBalance';
+export { isCancelled, linkRefunds, netOfRefunds } from './refunds';
 export {
   categoryHistory, computeBudget, fixedIncomeCents, investedCents, investMoves, EVERYDAY_SHARE, FIXED_SHARE, SAVE_SHARE,
 } from './budget';

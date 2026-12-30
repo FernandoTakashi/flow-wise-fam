@@ -1,5 +1,6 @@
 import { dayOfMonthISO, invoiceDates, isoParts, recurrenceDueISO, resolveInvoiceRef } from '@/lib/dates';
 import type { Recurrence, Transaction } from '@/types';
+import { installmentBase, purchaseKey } from './others';
 import type { FinanceData, InvoicePhase, InvoiceRow, InvoiceView } from './types';
 
 /** Fixos de cartão cuja competência cai nesta fatura e que ainda não viraram lançamento. */
@@ -32,7 +33,6 @@ export function projectedCardFixos(
   return out;
 }
 
-const installmentBase = (description: string): string => description.replace(/\s*\d{1,2}\/\d{1,2}\s*$/, '').trim().toUpperCase();
 /** sem parcela nova há mais faturas que isso, a compra foi quitada ou cancelada */
 const INSTALLMENT_STALE_MONTHS = 2;
 
@@ -48,8 +48,7 @@ export function projectedInstallments(
   const indexOf = (t: Transaction) => t.refYear * 12 + t.refMonth - 1;
   const parcels = d.transactions.filter((t) => t.accountId === cardId && t.source === 'import' && t.kind === 'expense'
     && t.installmentNo != null && (t.installmentOf ?? 0) > 1);
-  // cada parcela da mesma compra cai uma fatura depois da outra: isso identifica a compra
-  const purchase = (t: Transaction) => `${installmentBase(t.description)}|${t.installmentOf}|${indexOf(t) - t.installmentNo!}`;
+  const purchase = (t: Transaction) => purchaseKey(t)!;
   const latest = new Map<string, number>();
   for (const t of parcels) latest.set(purchase(t), Math.max(latest.get(purchase(t)) ?? 0, indexOf(t)));
   return parcels.flatMap((t) => {

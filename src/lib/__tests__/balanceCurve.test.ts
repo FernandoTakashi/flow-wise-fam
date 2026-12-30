@@ -5,7 +5,7 @@ import { balanceCurve, balancePoints } from '../balanceCurve';
 const ev = (dateISO: string, cents: number, late = false): CashEvent =>
   ({ key: dateISO + cents, source: 'fixo', id: 'r', month: 0, year: 2027, label: 'Conta', dateISO, cents, late });
 const ahead = (events: CashEvent[], next: CashEvent | null, startCents = 1000): CashAhead =>
-  ({ freeCents: 0, startCents, events, next, later: [] });
+  ({ freeCents: 0, startCents, heldCents: 0, events, next, later: [] });
 
 describe('balancePoints', () => {
   it('junta o que cai no mesmo dia e pesa a conta atrasada hoje', () => {

@@ -3,7 +3,7 @@ type Kind = 'income' | 'expense';
 
 export interface SnapshotRows {
   members: unknown[]; accounts: unknown[]; categories: unknown[]; categoryBudgets: unknown[]; recurrences: unknown[];
-  invoices: unknown[]; transactions: unknown[]; investments: unknown[]; bankAccounts?: unknown[];
+  invoices: unknown[]; transactions: unknown[]; investments: unknown[]; bankAccounts?: unknown[]; otherPeople?: unknown[];
   settings?: { save_goal_cents?: number | null } | null;
   periodLocks: unknown[];
 }
@@ -28,6 +28,10 @@ export interface BudgetSummary {
 }
 export interface Advice { key: string; kind: string; title: string; text: string }
 export interface LooseGroup { key: string; name: string; txs: CoreTransaction[]; ids: string[]; cents: number; guess: string | null }
+
+/** saldo com cada pessoa de fora: positivo = guardado com a gente, negativo = ela deve */
+export function othersBalances(d: FinanceData): { person: { id: string; name: string }; cents: number }[];
+export function purchaseKey(t: { description: string; installmentNo?: number | null; installmentOf?: number | null; refMonth: number; refYear: number }): string | null;
 
 export function toFinanceData(rows: SnapshotRows, today: string): FinanceData;
 export function computeBudget(d: FinanceData, month: number, year: number): BudgetSummary;

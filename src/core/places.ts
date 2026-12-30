@@ -71,7 +71,7 @@ export function looseSpending(d: FinanceData, month: number, year: number): Loos
   const known = (t: Transaction) => !!t.categoryId && !fallback.has(t.categoryId);
   const locked = new Set(d.periodLocks.map((l) => `${l.refYear}-${l.refMonth}`));
   const spend = spendTx(d.transactions, d.accounts).filter((t) => t.kind === 'expense' && t.amountCents > 0);
-  const loose = spend.filter((t) => !known(t) && !t.categoryChosen && !t.recurrenceId && !locked.has(`${t.refYear}-${t.refMonth}`));
+  const loose = spend.filter((t) => !known(t) && (t.refundedCents ?? 0) < t.amountCents && !t.categoryChosen && !t.recurrenceId && !locked.has(`${t.refYear}-${t.refMonth}`));
 
   const chosen = new Map<string, UUID>();
   for (const t of [...spend].sort((a, b) => a.date.localeCompare(b.date))) {

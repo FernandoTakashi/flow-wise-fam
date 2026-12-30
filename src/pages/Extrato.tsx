@@ -1,9 +1,9 @@
 // Tudo que se mexeu, conta e cartão juntos, do mais novo pro mais antigo.
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CreditCard, Landmark, LayoutGrid, SlidersHorizontal } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { accountLabel, bankKey, whoOf } from '@/core';
+import { accountLabel, bankKey, isCancelled, personOfWho, theirPart, whoOf } from '@/core';
 import { SourceStrip } from '@/components/extrato/SourceStrip';
 import { accountTitle } from '@/components/bank/names';
 import { RowSelect } from '@/components/Picker';
@@ -13,9 +13,9 @@ import { Row } from '@/components/Row';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useCategoryOptions, useWhoOptions } from '@/hooks/use-options';
+import { useCategoryOptions, useOtherOptions, useWhoOptions } from '@/hooks/use-options';
 import { MONTHS_PT } from '@/lib/dates';
-import { cardIdsOf, dayTitle, flowOf, isStatementRow, matches, toCsv } from '@/lib/statement';
+import { cardIdsOf, dayTitle, flowOf, flowTotals, isStatementRow, matches, toCsv } from '@/lib/statement';
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
@@ -28,9 +28,9 @@ type Filter = typeof FILTERS[number];
 
 export default function Extrato() {
   const {
-    loading, today, transactions, accounts, categoryName, memberName,
+    loading, today, transactions, accounts, otherPeople, categoryName, memberName,
   } = useFinance();
-  const whoOptions = useWhoOptions();
+  const whoOptions = [...useWhoOptions(), ...useOtherOptions()];
   const [params, setParams] = useSearchParams();
   const get = (k: Filter) => params.get(k) ?? '';
   const mes = get('mes'); const tipo = get('tipo'); const conta = get('conta'); const categoria = get('categoria'); const quem = get('quem');
@@ -51,6 +51,8 @@ export default function Extrato() {
   const cardIds = useMemo(() => cardIdsOf(accounts), [accounts]);
   const accountOf = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const who = useMemo(() => whoOf(accounts), [accounts]);
+  const part = useMemo(() => theirPart(accounts), [accounts]);
+  const personName = useCallback((id?: string | null) => otherPeople.find((p) => p.id === id)?.name ?? '', [otherPeople]);
   // com uma conta ou cartão escolhido, o lado vem dele
   const where = conta ? (cardIds.has(conta) ? 'cartao' : 'conta') : params.get('onde') ?? '';
 
@@ -66,17 +68,16 @@ export default function Extrato() {
       if (tipo === 'entrada' && flow !== 'in') return false;
       if (tipo === 'saida' && flow !== 'out' && flow !== 'refund') return false;
       if (categoria && (t.categoryId ?? NO_CATEGORY) !== categoria) return false;
-      if (quem && (flow === 'move' || who(t) !== quem)) return false;
+      const theirs = part(t);
+      if (quem && (flow === 'move' || (personOfWho(quem) ? theirs?.personId !== personOfWho(quem) : who(t) !== quem))) return false;
       const account = accountOf.get(t.accountId);
-      return matches(query, [t.description ?? '', merchantName(t.description), account ? accountLabel(account) : '', t.categoryId ? categoryName(t.categoryId) : ''], t.amountCents);
+      return matches(query, [t.description ?? '', merchantName(t.description), account ? accountLabel(account) : '', t.categoryId ? categoryName(t.categoryId) : '', personName(theirs?.personId)], t.amountCents);
     }).sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, cardIds, accountOf, today, mes, tipo, where, conta, categoria, quem, who, query, categoryName]);
+  }, [transactions, cardIds, accountOf, today, mes, tipo, where, conta, categoria, quem, who, part, personName, query, categoryName]);
 
-  const totals = useMemo(() => rows.reduce((s, t) => {
-    const flow = flowOf(t, cardIds);
-    if (flow === 'in') s.in += t.amountCents; else if (flow === 'out') s.out += t.amountCents; else if (flow === 'refund') s.out -= t.amountCents;
-    return s;
-  }, { in: 0, out: 0 }), [rows, cardIds]);
+  // dinheiro de outra pessoa não é renda nem gasto; vendo só o dela, a soma é a dela
+  const outside = personOfWho(quem);
+  const totals = useMemo(() => flowTotals(rows, accounts, outside), [rows, accounts, outside]);
 
   useEffect(() => { setLimit(PAGE); }, [mes, tipo, where, conta, categoria, quem, query]);
   const more = useRef<HTMLDivElement>(null);
@@ -114,6 +115,11 @@ export default function Extrato() {
       if (!peer) return /fatura/i.test(t.description ?? '') ? name : `${name}, entre contas`;
       return peer.kind === 'card' ? `${name}, paga a fatura ${accountLabel(peer)}` : `${name} para ${accountTitle(peer, memberName)}`;
     }
+    const theirs = part(t);
+    if (theirs && theirs.cents > 0) return `${theirs.cents < t.amountCents ? `${formatBRL(theirs.cents)} de` : 'De'} ${personName(theirs.personId) || 'outra pessoa'}, ${name}`;
+    if (t.refundOf) return `${name}, devolução`;
+    if (isCancelled(t)) return `${name}, compra cancelada`;
+    if (t.refundedCents) return `${name}, ${formatBRL(t.refundedCents)} devolvidos`;
     if (flow === 'refund') return `${name}, abate a fatura`;
     if (flow === 'in') return name;
     return `${name}, ${account?.kind === 'card' ? 'crédito' : 'débito'}`;
@@ -147,10 +153,10 @@ export default function Extrato() {
       <h1 className="mt-3 text-[34px] leading-tight">Extrato</h1>
       <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Buscar loja, pessoa ou valor" aria-label="Buscar no extrato"
         className="mb-3 mt-3.5 rounded-[16px]" />
-      <div className="flex gap-1.5">
+      <div className="flex gap-1 min-[380px]:gap-1.5">
         {chips.map((c) => (
           <button key={c.v} type="button" aria-pressed={where === c.v} onClick={() => set({ onde: c.v, conta: '' })}
-            className={cn('flex h-11 items-center gap-1.5 rounded-full px-3.5 font-semibold transition-colors', where === c.v ? 'bg-ink text-white' : 'bg-muted')}>
+            className={cn('flex h-11 items-center gap-1.5 rounded-full px-3 min-[380px]:px-3.5 font-semibold transition-colors', where === c.v ? 'bg-ink text-white' : 'bg-muted')}>
             {c.Icon && <c.Icon aria-hidden="true" className="h-[18px] w-[18px]" />}{c.label}
           </button>
         ))}
@@ -176,14 +182,16 @@ export default function Extrato() {
           <h2 className="sticky top-0 z-10 bg-background pb-1.5 pt-5 font-sans text-[16px] font-bold tracking-normal">{dayTitle(iso, today)}</h2>
           {items.map((t) => {
             const flow = flowOf(t, cardIds);
+            const cancelled = isCancelled(t);
+            const notOurs = part(t)?.cents === t.amountCents;
             const account = accountOf.get(t.accountId);
             const bank = account ? bankKey(account) : 'outro';
             const parts = t.installmentOf && t.installmentOf > 1 ? `, ${t.installmentNo} de ${t.installmentOf}` : '';
             return (
               <Row key={t.id} bank={bank === 'outro' ? undefined : bank} card={account?.kind === 'card'} name={merchantName(t.description)} sub={`${describe(t)}${parts}`}
                 extra={t.categoryId && <span className="hidden w-[150px] shrink-0 truncate text-[15px] text-muted-foreground lg:block">{categoryName(t.categoryId)}</span>}
-                tone={flow === 'in' || flow === 'refund' ? 'in' : flow === 'move' ? 'soft' : undefined}
-                value={`${flow === 'in' || flow === 'refund' ? '+ ' : ''}${formatBRL(t.amountCents)}`} onClick={() => setOpenId(t.id)} />
+                tone={flow === 'move' || cancelled || notOurs ? 'soft' : flow === 'in' || flow === 'refund' ? 'in' : undefined}
+                value={<span className={cn(cancelled && 'line-through')}>{flow === 'in' || flow === 'refund' ? '+ ' : ''}{formatBRL(t.amountCents)}</span>} onClick={() => setOpenId(t.id)} />
             );
           })}
         </section>

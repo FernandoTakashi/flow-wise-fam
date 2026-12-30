@@ -7,6 +7,8 @@ export { cashAhead } from './cashAhead';
 export { categoriesFor, looseCents, looseSpending } from './places';
 export { computeBudget } from './budget';
 export { computeInvoiceView } from './invoices';
+export { othersBalances } from './othersBalance';
+export { purchaseKey } from './others';
 export { monthSummary } from './summary';
 export { recurrenceOccurrences } from './recurrences';
 export { toFinanceData } from '@/lib/walletRows';
