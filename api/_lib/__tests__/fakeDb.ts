@@ -10,6 +10,8 @@ export function fakeDb(tables: Record<string, Row[]>) {
     const filters: ((r: Row) => boolean)[] = [];
     let op: 'select' | 'update' | 'delete' | 'insert' = 'select';
     let payload: Row | Row[] = {};
+    // como no Supabase: sem paginar, vem no máximo 1.000 linhas
+    let page = [0, 999];
     const run = () => {
       if (op === 'insert') {
         const added = (Array.isArray(payload) ? payload : [payload]).map((r) => ({
@@ -32,12 +34,13 @@ export function fakeDb(tables: Record<string, Row[]>) {
       in: (k: string, v: unknown[]) => { filters.push((r) => v.includes(r[k])); return q; },
       not: (k: string) => { filters.push((r) => (r[k] ?? null) !== null); return q; },
       order: () => q,
+      range: (a: number, b: number) => { page = [a, Math.min(b, a + 999)]; return q; },
       insert: (p: Row | Row[]) => { op = 'insert'; payload = p; return q; },
       update: (p: Row) => { op = 'update'; payload = p; return q; },
       delete: () => { op = 'delete'; return q; },
       single: async () => ({ data: run()[0], error: null }),
       maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
-      then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: run(), error: null }).then(ok),
+      then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: run().slice(page[0], page[1] + 1), error: null }).then(ok),
     };
     return q;
   };

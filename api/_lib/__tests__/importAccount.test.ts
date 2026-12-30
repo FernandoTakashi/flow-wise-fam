@@ -27,8 +27,8 @@ const conta = { id: 'cc', kind: 'checking', closing_day: null, due_day: null };
 describe('importAccount', () => {
   let tables: Record<string, Row[]>;
   const txs = () => tables.transactions;
-  const run = (account: typeof master | typeof conta) => importAccount(fakeDb(tables), {
-    walletId: 'w', account, externalAccountId: 'e', importFrom: '2026-11-01', ownerId: 'u',
+  const run = (account: typeof master | typeof conta, syncFrom = '2026-11-01') => importAccount(fakeDb(tables), {
+    walletId: 'w', account, externalAccountId: 'e', importFrom: '2026-11-01', syncFrom, ownerId: 'u',
     creds: { clientId: '', clientSecret: '' }, categories,
     learned: learnCategories(txs().filter((r) => r.category_user_at && r.category_id) as never),
   });
@@ -49,6 +49,36 @@ describe('importAccount', () => {
     expect(await run(master)).toMatchObject({ created: 0, updated: 1, errors: [] });
     expect(txs()).toHaveLength(1);
     expect(txs()[0]).toMatchObject({ category_id: 'Alimentação', ref_month: 11 });
+  });
+
+  it('conta com mais de 1.000 lançamentos não duplica nem apaga', async () => {
+    remote.list = Array.from({ length: 1500 }, (_, i) => p(`t${i}`, { amount: i + 1 }));
+    expect(await run(conta)).toMatchObject({ created: 1500, errors: [] });
+    expect(await run(conta)).toMatchObject({ created: 0, updated: 0, deleted: 0, errors: [] });
+  });
+
+  it('o que é mais velho do que a Pluggy ainda guarda fica; o que sumiu no meio sai', async () => {
+    remote.list = [p('velho', { date: '2026-11-02T15:00:00Z' }), p('meio', { amount: 20 }), p('novo', { amount: 30, date: '2026-12-10T15:00:00Z' })];
+    await run(conta);
+    remote.list = [p('b', { amount: 5, date: '2026-11-08T15:00:00Z' }), p('novo', { amount: 30, date: '2026-12-10T15:00:00Z' })];
+    expect(await run(conta)).toMatchObject({ created: 1, deleted: 1 });
+    expect(txs().map((r) => r.external_id).sort()).toEqual(['b', 'novo', 'velho']);
+    remote.list = [];
+    expect(await run(conta)).toMatchObject({ deleted: 0 });
+  });
+
+  it('relendo só o período recente, o resto não é tocado', async () => {
+    remote.list = [p('velho', { date: '2026-11-02T15:00:00Z' }), p('novo', { date: '2026-12-10T15:00:00Z' })];
+    await run(conta);
+    remote.list = [p('velho', { date: '2026-11-02T15:00:00Z', amount: 99 }), p('novo', { date: '2026-12-10T15:00:00Z', amount: 12 })];
+    expect(await run(conta, '2026-12-01')).toMatchObject({ created: 0, updated: 1, deleted: 0 });
+    expect(txs().find((r) => r.external_id === 'velho')!.amount_cents).toBe(1000);
+  });
+
+  it('estorno no cartão recebe categoria de despesa', async () => {
+    remote.list = [p('e', { amount: -10, description: 'CANCELAMENTO DE COMPRA' })];
+    await run(master);
+    expect(txs()[0]).toMatchObject({ kind: 'income', category_id: 'Alimentação' });
   });
 
   it('mantém a escolha do usuário e a usa nos próximos do mesmo lugar', async () => {
@@ -118,6 +148,19 @@ describe('importWallet — dinheiro entre contas da mesma carteira', () => {
       .toEqual([['transfer', false], ['transfer', true], ['transfer', false], ['transfer', true]]);
     expect([tx('d3').kind, tx('b2').kind]).toEqual(['expense', 'income']);
     expect(await run()).toMatchObject({ created: 0, updated: 0, deleted: 0, errors: [] });
+  });
+
+  it('PIX no crédito e PIX devolvido só passam pela conta', async () => {
+    remote.byAccount.dia = [
+      p('entra', { amount: 20, description: 'Valor adicionado na conta por cartão de crédito|PIX no Crédito', categoryId: '05000000' }),
+      p('sai', { amount: -20, description: 'Transferência enviada|DAVI REIS', categoryId: '05000000' }),
+      p('outro', { amount: -20, description: 'Transferência enviada|CARLA DIAS', categoryId: '05000000' }),
+      p('foi', { amount: -90, description: 'Transferência enviada|POUSADA', categoryId: '05000000' }),
+      p('voltou', { amount: 90, date: '2026-11-12T15:00:00Z', description: 'Estorno - Transferência enviada|POUSADA', categoryId: '05000000' }),
+    ];
+    await run();
+    expect([tx('foi').kind, tx('voltou').kind]).toEqual(['transfer', 'transfer']);
+    expect([tx('entra').kind, tx('sai').kind, tx('outro').kind]).toEqual(['transfer', 'transfer', 'expense']);
   });
 
   it('corrige o que já tinha entrado como gasto/receita e solta o fixo que estava ligado', async () => {

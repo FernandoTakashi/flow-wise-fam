@@ -22,6 +22,28 @@ function mentions(description: string, name: string | null): boolean {
   return wanted.length > 0 && wanted.every((w) => words.has(w));
 }
 
+const CREDIT_PIX = /valor adicionado.*cart[aã]o de cr[eé]dito/i;
+const RETURNED = /^estorno\b/i;
+const RETURN_DAYS = 5;
+
+/**
+ * Dinheiro que entra e sai da mesma conta sem ser renda nem gasto: PIX que voltou
+ * (estorno) e PIX no crédito. O PIX no crédito do Nubank passa pela conta: entra "valor adicionado por cartão de
+ * crédito" e sai o PIX, no mesmo valor. O gasto de verdade é o do cartão (que já traz
+ * quem recebeu e a taxa); as duas pernas da conta são só passagem.
+ */
+export function pairPassThrough(moves: MoneyMove[]): Set<string> {
+  const used = new Set<string>();
+  for (const i of moves.filter((m) => m.incoming && (CREDIT_PIX.test(m.description) || RETURNED.test(m.description)))) {
+    const reach = RETURNED.test(i.description) ? RETURN_DAYS : MAX_DAYS;
+    const o = moves.filter((m) => !m.incoming && !used.has(m.id) && m.accountId === i.accountId
+      && m.amountCents === i.amountCents && days(m.date, i.date) <= reach)
+      .sort((a, b) => days(a.date, i.date) - days(b.date, i.date))[0];
+    if (o) { used.add(i.id); used.add(o.id); }
+  }
+  return used;
+}
+
 /**
  * Ids dos lançamentos que são os dois lados de uma transferência interna: mesmo
  * valor, contas diferentes, até 1 dia de distância e um dos lados citando o

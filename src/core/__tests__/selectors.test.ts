@@ -4,7 +4,7 @@ import type { FinanceData } from '@/core';
 import {
   accountBalance, cardCommitted, cardAvailableCents, computeInvoiceView, recurrenceOccurrences,
   monthSummary, spendByMember, jointSpendCents, unassignedSpendCents, whoOf, whoPatch,
-  isPeriodLocked, monthTxForList,
+  isPeriodLocked, monthTxForList, spendTx,
 } from '@/core';
 
 // --- factories -------------------------------------------------------------
@@ -249,6 +249,13 @@ describe('estorno importado no cartão', () => {
     const v = computeInvoiceView(base({ accounts: [card], invoices: [inv({})], transactions: txs }), 'card', 5, 2026);
     expect(v.postedCents).toBe(25000);
     expect(v.rows.some((r) => r.amountCents === -5000)).toBe(true);
+  });
+
+  it('não conta como renda, e o mês fecha com o gasto já abatido', () => {
+    const mes = txs.slice(0, 2).map((t) => ({ ...t, refMonth: 6, refYear: 2026, status: 'cleared' as const }));
+    const d = base({ accounts: [card], invoices: [inv({ status: 'paid' })], transactions: mes });
+    expect(monthSummary(d, 5, 2026)).toMatchObject({ incomeRealizedCents: 0, expenseRealizedCents: 25000 });
+    expect(spendTx(mes, [card]).reduce((s, t) => s + t.amountCents, 0)).toBe(25000);
   });
 
   it('abate do comprometido do cartão', () => {

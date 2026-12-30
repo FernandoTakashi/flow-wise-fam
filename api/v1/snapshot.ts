@@ -2,6 +2,10 @@
 // Retorno único com tudo que a carteira precisa (antes: 9 queries do cliente).
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { requireUser } from './_util.js';
+import { selectAll } from '../_lib/selectAll.js';
+
+// só o que a tela usa: a resposta da Vercel tem limite de tamanho
+const TX_COLUMNS = 'id, wallet_id, account_id, kind, amount_cents, date, ref_month, ref_year, status, description, category_id, member_id, card_invoice_id, recurrence_id, occ_month, occ_year, installment_group, installment_no, installment_of, transfer_peer_id, transfer_credit, invest_move, budget_group, note, shared, created_by, source, transaction_splits(*)';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') { res.status(405).json({ error: 'method_not_allowed' }); return; }
@@ -28,15 +32,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         db.from('category_budgets').select('*').eq('wallet_id', walletId),
         db.from('recurrences').select('*').eq('wallet_id', walletId).order('day'),
         db.from('card_invoices').select('*').eq('wallet_id', walletId),
-        db.from('transactions').select('*, transaction_splits(*)').eq('wallet_id', walletId)
-          .order('date', { ascending: false }).order('created_at', { ascending: true }),
+        selectAll((from, to) => db.from('transactions').select(TX_COLUMNS).eq('wallet_id', walletId)
+          .order('date', { ascending: false }).order('created_at', { ascending: true }).order('id').range(from, to)),
         db.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', walletId).order('balance_cents', { ascending: false }),
         db.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', walletId),
         db.from('wallet_settings').select('*').eq('wallet_id', walletId).maybeSingle(),
         db.from('period_locks').select('*').eq('wallet_id', walletId),
       ]);
 
-    for (const r of [members, accounts, categories, categoryBudgets, recurrences, invoices, transactions, investments, bankAccounts]) {
+    for (const r of [members, accounts, categories, categoryBudgets, recurrences, invoices, investments, bankAccounts]) {
       if (r.error) { res.status(500).json({ error: 'db_error', detail: r.error.message }); return; }
     }
 
@@ -57,7 +61,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       categoryBudgets: categoryBudgets.data ?? [],
       recurrences: recurrences.data ?? [],
       invoices: invoices.data ?? [],
-      transactions: transactions.data ?? [],
+      transactions,
       investments: investments.data ?? [],
       bankAccounts: bankAccounts.data ?? [],
       settings,

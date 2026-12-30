@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { matchTextFrom, normalizeDesc, occurrencesBetween } from '../bankReconcile.js';
+import { autoLinkRecurrences, matchTextFrom, normalizeDesc, occurrencesBetween } from '../bankReconcile.js';
+import { fakeDb } from './fakeDb.js';
 
 describe('regra aprendida de fixo', () => {
   it('normaliza acento, número e pontuação', () => {
@@ -26,5 +27,25 @@ describe('regra aprendida de fixo', () => {
 
   it('descrição curta demais não vira regra', () => {
     expect(matchTextFrom('PIX 12,00')).toBeNull();
+  });
+});
+
+describe('débito que o banco já agendou', () => {
+  it('é ligado ao fixo do mês; a parcela futura do cartão, não', async () => {
+    const rec = (id: string, description: string, amount_cents: number, account_id: string) => ({
+      id, wallet_id: 'w', active: true, kind: 'expense', description, account_id, category_id: null, day: 10, start_date: '2027-01-01',
+      end_date: null, amount_cents, shared: false, match_text: null, installments_total: null, installments_done: 0,
+    });
+    const tx = (id: string, description: string, amount_cents: number, account_id: string, kind: string) => ({
+      id, wallet_id: 'w', source: 'import', recurrence_id: null, recurrence_unlinked_at: null, date: '2027-01-11', kind: 'expense',
+      description, amount_cents, account_id, installment_of: null, category_user_at: null, accounts: { kind }, status: 'pending',
+    });
+    const tables = {
+      recurrences: [rec('tel', 'Telefone Exemplo', 26000, 'c'), rec('stream', 'Streaming Exemplo', 4490, 'k')],
+      bank_accounts: ['c', 'k'].map((id) => ({ wallet_id: 'w', account_id: id, import_from: '2026-11-01' })),
+      transactions: [tx('t', 'Débito automático TELEFONE SA', 17000, 'c', 'checking'), tx('s', 'STREAMING EXEMPLO', 4490, 'k', 'card')],
+    };
+    expect(await autoLinkRecurrences(fakeDb(tables), 'w', '2026-12-29')).toBe(1);
+    expect(tables.transactions.map((t) => t.recurrence_id)).toEqual(['tel', null]);
   });
 });

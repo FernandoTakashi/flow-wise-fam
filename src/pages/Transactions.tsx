@@ -83,12 +83,15 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
   // ligadas (origem débito + destino crédito). Mostra só a perna de origem,
   // senão o mesmo movimento aparece duas vezes na lista (saldo nunca duplicou,
   // só a exibição).
+  const cardIds = useMemo(() => new Set(accounts.filter((a) => a.kind === 'card').map((a) => a.id)), [accounts]);
   const kindTx = useMemo(() => monthTx.filter((t) => {
-    if (isIncome) return t.kind === 'income';
-    if (t.kind === 'income') return false;
+    // crédito no cartão é estorno: aparece junto dos gastos, abatendo
+    const refund = t.kind === 'income' && cardIds.has(t.accountId);
+    if (isIncome) return t.kind === 'income' && !refund;
+    if (t.kind === 'income') return refund;
     if (t.kind === 'transfer' && t.transferCredit) return false;
     return true;
-  }), [monthTx, isIncome]);
+  }), [monthTx, isIncome, cardIds]);
   // a perna exibida (origem) de uma transferência nunca tem cardInvoiceId — só a
   // perna de destino tem (quando é pagamento de fatura, no cartão). Olha a perna
   // ligada pra saber se é fatura ou uma transferência genérica entre contas.
@@ -113,11 +116,12 @@ export default function Transactions({ kind = 'expense', embedded = false }: { k
     let income = 0; let expense = 0;
     for (const t of monthTx) {
       if (t.status !== 'cleared') continue;
-      if (t.kind === 'income') income += t.amountCents;
+      if (t.kind === 'income' && cardIds.has(t.accountId)) expense -= t.amountCents;
+      else if (t.kind === 'income') income += t.amountCents;
       else if (t.kind === 'expense') expense += t.amountCents;
     }
     return { income, expense, net: income - expense };
-  }, [monthTx]);
+  }, [monthTx, cardIds]);
 
   if (loading) return <div className="h-64 animate-pulse rounded-[16px] bg-muted" />;
 

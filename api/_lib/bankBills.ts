@@ -3,6 +3,7 @@
 // lista — o app estima as datas dela e soma o que já foi pago adiantado.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listBills, type PluggyBill, type PluggyCreds } from './pluggy.js';
+import { selectAll } from './selectAll.js';
 import { invoiceDates, invoiceRefFromDueMonth } from './shared.js';
 
 export interface InvoiceRowDb {
@@ -16,6 +17,8 @@ interface Input {
   invoices: InvoiceRowDb[];
   /** pagamentos que chegaram no cartão */
   payments: { date: string; cents: number }[];
+  /** estornos e descontos que chegaram no cartão */
+  credits?: { date: string; cents: number }[];
   /** compras menos estornos de cada fatura */
   spentByInvoice: Map<string, number>;
   card: { closing_day: number | null; due_day: number | null };
@@ -44,7 +47,7 @@ export function usualGapDays(bills: { closing: string; due: string }[]): number 
 }
 
 /** Pura: como cada fatura do app deve ficar, dado o que o banco diz. Só devolve o que muda. */
-export function planInvoices({ bills, invoices, payments, spentByInvoice, card, todayISO }: Input): InvoicePatch[] {
+export function planInvoices({ bills, invoices, payments, credits = [], spentByInvoice, card, todayISO }: Input): InvoicePatch[] {
   const closingDay = card.closing_day ?? 1;
   const dueDay = card.due_day ?? closingDay;
   const mapped = bills
@@ -82,7 +85,11 @@ export function planInvoices({ bills, invoices, payments, spentByInvoice, card, 
     const available = ahead + received + (payments.length ? beforeImport : 0);
     const covered = Math.min(available, total);
     ahead = received > 0 || ahead > 0 ? available - covered : 0;
-    settled.set(order(bill), { total, paid: Math.max(covered, Math.min(sum(listed), total)) });
+    const paid = Math.max(covered, Math.min(sum(listed), total));
+    // "Desconto em Fatura" do Itaú: o cliente paga a menos e o banco abate o resto depois de fechar
+    const discounted = credits.some((c) => c.date > bill.closing && c.date <= addDays(bill.due, 5)
+      && Math.abs(total - paid - c.cents) <= TOLERANCE_CENTS);
+    settled.set(order(bill), { total, paid: discounted ? total : paid });
   });
 
   const gap = usualGapDays(mapped)!;
@@ -123,24 +130,26 @@ export async function syncBills(
     db.from('card_invoices')
       .select('id, ref_month, ref_year, closing_date, due_date, status, bank_bill_id, bank_total_cents, bank_paid_cents')
       .eq('account_id', card.id),
-    db.from('transactions').select('kind, amount_cents, date, transfer_credit, card_invoice_id')
-      .eq('account_id', card.id).eq('source', 'import'),
+    selectAll<{ kind: string; amount_cents: number; date: string; transfer_credit: boolean; card_invoice_id: string | null }>(
+      (from, to) => db.from('transactions').select('kind, amount_cents, date, transfer_credit, card_invoice_id')
+        .eq('account_id', card.id).eq('source', 'import').order('id').range(from, to)),
   ]);
   if (invs.error) throw invs.error;
-  if (txs.error) throw txs.error;
   if (!bills.some((b) => b.dueDate && b.billClosingDate)) return false;
 
   const spentByInvoice = new Map<string, number>();
   const payments: Input['payments'] = [];
-  for (const t of txs.data ?? []) {
+  const credits: Input['payments'] = [];
+  for (const t of txs) {
     const v = Number(t.amount_cents);
     if (t.kind === 'transfer') { if (t.transfer_credit) payments.push({ date: t.date as string, cents: v }); continue; }
+    if (t.kind === 'income') credits.push({ date: t.date, cents: v });
     if (!t.card_invoice_id) continue;
     const id = t.card_invoice_id as string;
     spentByInvoice.set(id, (spentByInvoice.get(id) ?? 0) + (t.kind === 'expense' ? v : -v));
   }
   const patches = planInvoices({
-    bills, invoices: (invs.data ?? []) as InvoiceRowDb[], payments, spentByInvoice, card, todayISO,
+    bills, invoices: (invs.data ?? []) as InvoiceRowDb[], payments, credits, spentByInvoice, card, todayISO,
   });
   for (const { id, ...fields } of patches) {
     // "paga" que na verdade estava aberta: solta o pagamento que tinha sido ligado a ela

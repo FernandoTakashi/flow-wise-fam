@@ -1,5 +1,5 @@
 import type { Transaction, UUID } from '@/types';
-import { spendFilter } from './spending';
+import { spendTx } from './spending';
 import type { FinanceData, MemberSpend } from './types';
 
 /** "Quem gastou" de um lançamento: id do membro, os dois juntos ou ninguém definido. */
@@ -16,10 +16,9 @@ export const whoPatch = (who: string): { memberId: UUID | null; shared: boolean 
  * pagou. As compartilhadas ficam de fora — vão para jointSpendCents.
  */
 export function spendByMember(d: FinanceData, month: number, year: number): MemberSpend[] {
-  const counts = spendFilter(d.accounts);
   const totals: Record<string, number> = {};
-  for (const t of d.transactions) {
-    if (!counts(t) || t.shared) continue;
+  for (const t of spendTx(d.transactions, d.accounts)) {
+    if (t.shared) continue;
     if (t.refMonth !== month + 1 || t.refYear !== year) continue;
     if (t.memberId) totals[t.memberId] = (totals[t.memberId] ?? 0) + t.amountCents;
   }
@@ -30,17 +29,15 @@ export function spendByMember(d: FinanceData, month: number, year: number): Memb
 
 /** Total gasto "em conjunto" no mês (despesas marcadas como compartilhadas). */
 export function jointSpendCents(d: FinanceData, month: number, year: number): number {
-  const counts = spendFilter(d.accounts);
-  return d.transactions
-    .filter((t) => counts(t) && t.shared
+  return spendTx(d.transactions, d.accounts)
+    .filter((t) => t.shared
       && t.refMonth === month + 1 && t.refYear === year)
     .reduce((s, t) => s + t.amountCents, 0);
 }
 
 /** Gasto do mês sem ninguém definido (o normal: o banco não diz quem gastou). */
 export function unassignedSpendCents(d: FinanceData, month: number, year: number): number {
-  const counts = spendFilter(d.accounts);
-  return d.transactions
-    .filter((t) => counts(t) && whoOf(t) === WHO_NONE && t.refMonth === month + 1 && t.refYear === year)
+  return spendTx(d.transactions, d.accounts)
+    .filter((t) => whoOf(t) === WHO_NONE && t.refMonth === month + 1 && t.refYear === year)
     .reduce((s, t) => s + t.amountCents, 0);
 }

@@ -60,6 +60,12 @@ export function cashAhead(d: FinanceData): CashAhead {
       add(`r:${occ.recurrence.id}:${occ.dueDateISO}`, occ.recurrence.description, occ.dueDateISO, income ? occ.amountCents : -occ.amountCents);
     }
   }
+  // débito que o banco já agendou e não é nenhum fixo conhecido
+  const cardIds = new Set(cards(d).map((c) => c.id));
+  for (const t of d.transactions) {
+    if (t.status !== 'pending' || t.kind !== 'expense' || t.recurrenceId || cardIds.has(t.accountId) || t.date < d.today) continue;
+    add(`t:${t.id}`, t.description || 'Débito agendado', t.date, -t.amountCents);
+  }
   // no mesmo dia a conta sai antes: é o cenário seguro
   events.sort((a, b) => a.dateISO.localeCompare(b.dateISO) || a.cents - b.cents);
 

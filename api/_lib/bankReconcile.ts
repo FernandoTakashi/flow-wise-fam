@@ -4,6 +4,7 @@
 //  2) faturas: o pagamento importado no cartão marca a fatura como paga.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { recurrenceDueISO } from './shared.js';
+import { selectAll } from './selectAll.js';
 import { normalizeDesc } from './text.js';
 import { matchRecurrences } from './recurrenceMatch.js';
 
@@ -38,8 +39,10 @@ interface RecRow {
 }
 interface TxRow {
   id: string; account_id: string; kind: string; date: string; description: string; amount_cents: number;
-  installment_of: number | null; category_user_at: string | null;
+  installment_of: number | null; category_user_at: string | null; accounts?: { kind: string } | null;
 }
+
+const SCHEDULED_DAYS = 35;
 
 /** Ocorrências do fixo (mês/ano e vencimento) entre dois meses, respeitando vigência e nº de parcelas. */
 export function occurrencesBetween(
@@ -82,24 +85,26 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
   if (linkedAccounts.size === 0 || rows.length === 0) return 0;
 
   const earliest = (cut.data ?? []).map((c) => c.import_from as string).sort()[0];
-  const [txs, linked] = await Promise.all([
-    db.from('transactions').select('id, account_id, kind, date, description, amount_cents, installment_of, category_user_at')
+  // débito que o banco já agendou na conta também é o fixo (a parcela futura do cartão, não)
+  const untilISO = addDaysISO(todayISO, SCHEDULED_DAYS);
+  const [found, linked] = await Promise.all([
+    selectAll<TxRow>((from, to) => db.from('transactions')
+      .select('id, account_id, kind, date, description, amount_cents, installment_of, category_user_at, accounts(kind)')
       .eq('wallet_id', walletId).eq('source', 'import').is('recurrence_id', null).is('recurrence_unlinked_at', null)
-      .gte('date', earliest).lte('date', todayISO),
-    db.from('transactions').select('recurrence_id, occ_month, occ_year')
-      .eq('wallet_id', walletId).not('recurrence_id', 'is', null).gte('date', addDaysISO(earliest, -40)),
+      .gte('date', earliest).lte('date', untilISO).order('id').range(from, to)),
+    selectAll<{ recurrence_id: string; occ_month: number; occ_year: number }>((from, to) => db.from('transactions')
+      .select('recurrence_id, occ_month, occ_year')
+      .eq('wallet_id', walletId).not('recurrence_id', 'is', null).gte('date', addDaysISO(earliest, -40)).order('id').range(from, to)),
   ]);
-  if (txs.error) throw txs.error;
-  if (linked.error) throw linked.error;
-  const done = new Set((linked.data ?? []).map((l) => `${l.recurrence_id}:${l.occ_year}-${l.occ_month}`));
+  const free = found.filter((t) => t.date <= todayISO || t.accounts?.kind !== 'card');
+  const done = new Set(linked.map((l) => `${l.recurrence_id}:${l.occ_year}-${l.occ_month}`));
 
-  const occurrences = rows.flatMap((r) => occurrencesBetween(r, earliest, todayISO)
+  const occurrences = rows.flatMap((r) => occurrencesBetween(r, earliest, untilISO)
     .filter((o) => !done.has(`${r.id}:${o.year}-${o.month}`))
     .map((o) => ({
       ...o, recurrenceId: r.id, kind: r.kind, description: r.description, amountCents: Number(r.amount_cents),
       accountId: r.account_id, matchText: r.match_text, installments: !!r.installments_total,
     })));
-  const free = (txs.data ?? []) as TxRow[];
   const pairs = matchRecurrences(occurrences, free.map((t) => ({
     id: t.id, accountId: t.account_id, kind: t.kind, date: t.date, description: t.description,
     amountCents: Number(t.amount_cents), installmentOf: t.installment_of,

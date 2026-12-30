@@ -12,13 +12,25 @@ import { credsForConnection } from './pluggyCreds.js';
 import { syncBills } from './bankBills.js';
 import { invoiceDates, invoiceRefFromDueMonth, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
 import { autoLinkRecurrences, markPaidInvoices } from './bankReconcile.js';
-import { pairOwnTransfers } from './ownTransfers.js';
+import { pairPassThrough, pairOwnTransfers } from './ownTransfers.js';
 import {
   isInvestMove, isOwnMoneyMove, learnCategories, nextCategory, type CategoryRef, type LearnedCategories, type UserChoice,
 } from './bankCategories.js';
+import { selectAll } from './selectAll.js';
 
 const SOURCE = 'pluggy';
 const MATCH_WINDOW_DAYS = 3;
+// depois da primeira leitura completa, só este período é relido: basta pra pegar o que
+// o banco corrige, é rápido e não depende de a Pluggy guardar o histórico pra sempre
+const RESYNC_DAYS = 120;
+// folga na leitura pra achar o par de uma transferência feita na virada do período
+const PAIR_MARGIN_DAYS = 3;
+
+const addDaysISO = (iso: string, days: number): string => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
 
 // "Pagamento de fatura" na conta corrente / pagamento recebido no cartão:
 // é transferência (quita a fatura), não despesa nem receita.
@@ -34,6 +46,8 @@ export interface ImportTarget {
   /** conta na Pluggy */
   externalAccountId: string;
   importFrom: string;
+  /** relê desde aqui (nunca antes de importFrom) */
+  syncFrom: string;
   /** quem conectou o banco — vira responsável/autor dos lançamentos importados */
   ownerId: string | null;
   /** credencial da Pluggy da conexão dessa conta */
@@ -163,10 +177,12 @@ async function ensureInvoiceRef(
 }
 
 async function fetchRemote(t: ImportTarget): Promise<MappedTx[]> {
-  return (await listTransactions(t.creds, t.externalAccountId, t.importFrom))
+  const margin = addDaysISO(t.syncFrom, -PAIR_MARGIN_DAYS);
+  const from = margin > t.importFrom ? margin : t.importFrom;
+  return (await listTransactions(t.creds, t.externalAccountId, from))
     .map((p) => mapPluggyTx(p, t.account))
     // a Pluggy filtra por data em UTC; a regra do corte é pela data de SP
-    .filter((m) => m.date >= t.importFrom && m.amount_cents > 0);
+    .filter((m) => m.date >= from && m.amount_cents > 0);
 }
 
 /** O que só dá pra saber olhando todas as contas da carteira juntas. */
@@ -181,14 +197,15 @@ interface WalletContext {
 /** Reconcilia os lançamentos de uma conta ligada com o que a Pluggy manda. */
 export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: WalletContext): Promise<ImportResult> {
   const result: ImportResult = { created: 0, updated: 0, deleted: 0, errors: [] };
-  const remote = ctx?.remote ?? await fetchRemote(t);
+  const fetched = ctx?.remote ?? await fetchRemote(t);
+  const remote = fetched.filter((m) => m.date >= t.syncFrom);
+  // o que é mais velho que tudo o que a Pluggy mandou não sumiu do banco: ela é que não guarda mais
+  const oldest = fetched.reduce<string | null>((o, m) => (o && o < m.date ? o : m.date), null);
   const remoteIds = new Set(remote.map((m) => m.external_id));
 
-  const ex = await db.from('transactions')
+  const existing = await selectAll<ExistingRow>((from, to) => db.from('transactions')
     .select('id, external_id, kind, amount_cents, date, status, description, transfer_credit, invest_move, ref_month, ref_year, installment_no, installment_of, card_invoice_id, category_id, category_user_at, recurrence_id')
-    .eq('wallet_id', t.walletId).eq('account_id', t.account.id).eq('external_source', SOURCE).gte('date', t.importFrom);
-  if (ex.error) throw ex.error;
-  const existing = (ex.data ?? []) as ExistingRow[];
+    .eq('wallet_id', t.walletId).eq('account_id', t.account.id).eq('external_source', SOURCE).gte('date', t.syncFrom).order('id').range(from, to));
   const byExt = new Map(existing.filter((r) => r.external_id).map((r) => [r.external_id!, r]));
   const seen = new Set<string>();
   // candidatos a "mesmo lançamento com id novo": importados cujo id a Pluggy não manda mais
@@ -225,7 +242,9 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: W
         fields.kind = row.kind;
         fields.transfer_credit = row.transfer_credit;
       }
-      const categoryId = nextCategory({ ...m, kind: String(fields.kind) }, row ?? null, t.learned, t.categories);
+      // estorno no cartão devolve um gasto: vai pra categoria de despesa, não pra receita
+      const isRefund = t.account.kind === 'card' && fields.kind === 'income';
+      const categoryId = nextCategory({ ...m, kind: isRefund ? 'expense' : String(fields.kind) }, row ?? null, t.learned, t.categories);
       if (categoryId !== undefined) fields.category_id = categoryId;
       if (row) {
         seen.add(row.id);
@@ -248,8 +267,8 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: W
     }
   }
 
-  for (let i = 0; i < toInsert.length; i += 100) {
-    const chunk = toInsert.slice(i, i + 100);
+  for (let i = 0; i < toInsert.length; i += 200) {
+    const chunk = toInsert.slice(i, i + 200);
     const ins = await db.from('transactions').insert(chunk);
     if (!ins.error) { result.created += chunk.length; continue; }
     // um lançamento ruim (ex.: fatura paga/mês fechado) não derruba o lote inteiro
@@ -260,7 +279,7 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: W
     }
   }
 
-  const gone = existing.filter((r) => !seen.has(r.id) && (!r.external_id || !remoteIds.has(r.external_id)));
+  const gone = existing.filter((r) => oldest != null && r.date >= oldest && !seen.has(r.id) && (!r.external_id || !remoteIds.has(r.external_id)));
   for (const r of gone) {
     const del = await db.from('transactions').delete().eq('id', r.id);
     if (del.error) result.errors.push(`${r.date} ${r.description}: ${del.error.message}`);
@@ -272,20 +291,19 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: W
 /** Importa todas as contas ligadas (com data de corte) de uma carteira. */
 export async function importWallet(db: SupabaseClient, walletId: string): Promise<ImportResult & { accounts: number }> {
   const links = await db.from('bank_accounts')
-    .select('id, external_account_id, import_from, account_id, bank_connections(created_by, credential_id), accounts(id, kind, closing_day, due_day)')
+    .select('id, external_account_id, import_from, account_id, last_import_at, bank_connections(created_by, credential_id), accounts(id, kind, closing_day, due_day)')
     .eq('wallet_id', walletId).not('account_id', 'is', null).not('import_from', 'is', null);
   if (links.error) throw links.error;
 
   const [cats, chosen] = await Promise.all([
     db.from('categories').select('id, name, kind').eq('wallet_id', walletId).eq('archived', false),
-    db.from('transactions').select('description, kind, date, category_id, category_user_at')
+    selectAll<UserChoice>((from, to) => db.from('transactions').select('description, kind, date, category_id, category_user_at')
       .eq('wallet_id', walletId).eq('source', 'import').not('category_user_at', 'is', null).not('category_id', 'is', null)
-      .order('category_user_at', { ascending: false }),
+      .order('category_user_at', { ascending: false }).order('id').range(from, to)),
   ]);
   if (cats.error) throw cats.error;
-  if (chosen.error) throw chosen.error;
   const categories = (cats.data ?? []) as CategoryRef[];
-  const learned = learnCategories((chosen.data ?? []) as UserChoice[]);
+  const learned = learnCategories(chosen);
 
   const owners = [...new Set((links.data ?? [])
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -298,16 +316,18 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
   // 1º lê todas as contas, pra casar as transferências entre elas; só depois grava
   const batches: { linkId: string; target: ImportTarget; remote: MappedTx[] }[] = [];
   let keepTransfers = false;
-  for (const l of links.data ?? []) {
+  const recent = addDaysISO(spDateISO(new Date()), -RESYNC_DAYS);
+  await Promise.all((links.data ?? []).map(async (l) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const acc = (l as any).accounts as CardAccount | null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const conn = (l as any).bank_connections as { created_by: string | null; credential_id: string | null } | null;
-    if (!acc) continue;
+    if (!acc) return;
     try {
+      const importFrom = l.import_from as string;
       const target: ImportTarget = {
         walletId, account: acc, externalAccountId: l.external_account_id as string,
-        importFrom: l.import_from as string, ownerId: conn?.created_by ?? null,
+        importFrom, syncFrom: l.last_import_at && recent > importFrom ? recent : importFrom, ownerId: conn?.created_by ?? null,
         creds: await credsForConnection(db, conn?.credential_id),
         categories, learned,
       };
@@ -316,11 +336,12 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
       keepTransfers = true;
       total.errors.push((e as Error).message);
     }
-  }
-  const ownTransfers = pairOwnTransfers(batches.filter((b) => b.target.account.kind !== 'card').flatMap((b) => b.remote.map((m) => ({
+  }));
+  const moves = batches.filter((b) => b.target.account.kind !== 'card').flatMap((b) => b.remote.map((m) => ({
     id: m.external_id, accountId: b.target.account.id, date: m.date, amountCents: m.amount_cents, description: m.description,
     incoming: m.kind === 'income' || m.transfer_credit, ownerName: nameOf.get(b.target.ownerId ?? '') ?? null,
-  }))));
+  })));
+  const ownTransfers = new Set([...pairOwnTransfers(moves), ...pairPassThrough(moves)]);
 
   // cartões cuja fatura o banco publica: a situação vem dele, não do pagamento importado
   const billed = new Set<string>();

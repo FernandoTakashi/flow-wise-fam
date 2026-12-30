@@ -92,6 +92,14 @@ describe('faturas do banco', () => {
     expect(plan({ bills: antiga }).get('dez')).toMatchObject({ bank_paid_cents: 0 });
   });
 
+  it('o que faltou pagar e o banco deu de desconto depois de fechar quita a fatura', () => {
+    const only = [bill('b', '2026-11-27', '2026-12-07', 1000, [['2026-12-05', 900]])];
+    const o = { bills: only, payments: [{ date: '2026-12-05', cents: 90000 }], spentByInvoice: new Map([['nov', 100000]]) };
+    expect(plan(o).get('nov')).toMatchObject({ status: 'closed', bank_paid_cents: 90000 });
+    expect(plan({ ...o, credits: [{ date: '2026-12-04', cents: 10000 }] }).get('nov')).toMatchObject({ status: 'paid', bank_total_cents: 100000 });
+    expect(plan({ ...o, credits: [{ date: '2026-12-04', cents: 4000 }] }).get('nov')).toMatchObject({ status: 'closed' });
+  });
+
   it('sem mudança não gera atualização', () => {
     const first = plan({});
     const same = [inv('nov', 11, 2026, first.get('nov')), inv('dez', 12, 2026, first.get('dez')), inv('jan', 1, 2027, first.get('jan'))];

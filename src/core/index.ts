@@ -25,5 +25,5 @@ export {
 export { totalInvestedCents, investmentTitle, investmentRate } from './investments';
 export { isPeriodLocked } from './guards';
 export { monthTxByDate, monthTxByRef, monthTxForList, listMonthOf } from './transactions';
-export { spendFilter, cumulativeSpend } from './spending';
+export { spendFilter, spendTx, incomeFilter, cumulativeSpend } from './spending';
 export { computeBudget, fixedIncomeCents, investedCents, investMoves } from './budget';

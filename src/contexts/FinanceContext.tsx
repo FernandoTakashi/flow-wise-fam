@@ -3,6 +3,7 @@ import {
   type ReactNode,
 } from 'react';
 import { supabase } from '@/lib/supabase';
+import { selectAll } from '@/lib/selectAll';
 import { spDateISO, todayISO } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
 import { apiFetch } from '@/lib/api';
@@ -113,18 +114,18 @@ async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
     supabase.from('category_budgets').select('*').eq('wallet_id', wid),
     supabase.from('recurrences').select('*').eq('wallet_id', wid).order('day'),
     supabase.from('card_invoices').select('*').eq('wallet_id', wid),
-    supabase.from('transactions').select('*, transaction_splits(*)').eq('wallet_id', wid)
-      .order('date', { ascending: false }).order('created_at', { ascending: true }),
+    selectAll((from, to) => supabase.from('transactions').select('*, transaction_splits(*)').eq('wallet_id', wid)
+      .order('date', { ascending: false }).order('created_at', { ascending: true }).order('id').range(from, to)),
     supabase.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', wid).order('balance_cents', { ascending: false }),
     supabase.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', wid),
     supabase.from('wallet_settings').select('*').eq('wallet_id', wid).maybeSingle(),
     supabase.from('period_locks').select('*').eq('wallet_id', wid),
   ]);
-  for (const res of [m, a, c, cb, rec, inv, tx, i, b]) if (res.error) throw res.error;
+  for (const res of [m, a, c, cb, rec, inv, i, b]) if (res.error) throw res.error;
   return {
     members: m.data ?? [], accounts: a.data ?? [], categories: c.data ?? [], categoryBudgets: cb.data ?? [],
     recurrences: rec.data ?? [],
-    invoices: inv.data ?? [], transactions: tx.data ?? [], investments: i.data ?? [], bankAccounts: b.data ?? [],
+    invoices: inv.data ?? [], transactions: tx, investments: i.data ?? [], bankAccounts: b.data ?? [],
     settings: s.data ?? null, periodLocks: l.data ?? [], locksError: l.error?.message,
   };
 }

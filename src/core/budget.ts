@@ -6,7 +6,7 @@
 //    Poupança. É a variável de ajuste: aperta (ou zera) quando Necessidade
 //    passa de 50%, em vez de tirar da meta de Poupança.
 import { recurrenceOccurrences } from './recurrences';
-import { spendFilter } from './spending';
+import { spendTx } from './spending';
 import type { Transaction } from '@/types';
 import type { FinanceData, UUID } from './types';
 
@@ -84,22 +84,21 @@ function hasActiveExpenseRecurrence(d: FinanceData, categoryId: UUID, month: num
  * (ex.: seguro, IPVA) vira uma provisão mensal realista, em vez do valor
  * cheio do único mês em que aconteceu.
  */
-function avgSpentCents(d: FinanceData, categoryId: UUID, month: number, year: number): number {
-  const counts = spendFilter(d.accounts);
+function avgSpentCents(spend: Transaction[], categoryId: UUID, month: number, year: number): number {
   let sum = 0;
   for (let k = 1; k <= AVG_MONTHS; k += 1) {
     const dt = new Date(year, month - k, 1);
-    sum += d.transactions
-      .filter((t) => counts(t) && t.categoryId === categoryId
+    sum += spend
+      .filter((t) => t.categoryId === categoryId
         && t.refMonth === dt.getMonth() + 1 && t.refYear === dt.getFullYear())
       .reduce((s, t) => s + t.amountCents, 0);
   }
-  return Math.round(sum / AVG_MONTHS);
+  return Math.max(0, Math.round(sum / AVG_MONTHS));
 }
 
-function spentThisMonth(d: FinanceData, categoryId: UUID, month: number, year: number): number {
-  return d.transactions
-    .filter((t) => t.kind === 'expense' && t.categoryId === categoryId && t.refMonth === month + 1 && t.refYear === year)
+function spentThisMonth(spend: Transaction[], categoryId: UUID, month: number, year: number): number {
+  return spend
+    .filter((t) => t.categoryId === categoryId && t.refMonth === month + 1 && t.refYear === year)
     .reduce((s, t) => s + t.amountCents, 0);
 }
 
@@ -107,6 +106,7 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
   const income = fixedIncomeCents(d, month, year);
   const poupancaTargetCents = Math.round(income * (POUPANCA_BPS / 10000));
   const invested = investedCents(d, month, year);
+  const spend = spendTx(d.transactions, d.accounts);
 
   const expenseCategories = d.categories.filter((c) => c.kind === 'expense' && !c.archived);
   const budgetByCategory = new Map(d.categoryBudgets.map((b) => [b.categoryId, b.amountCents]));
@@ -118,11 +118,11 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
     const group: EffectiveBudgetGroup = fixed ? 'necessidade' : (c.budgetGroup ?? null);
     categoryGroup.set(c.id, group);
     if (!fixed && group == null) unclassifiedCount += 1;
-    const suggestedCents = fixed ? fixedCategoryCents(d, c.id, month, year) : avgSpentCents(d, c.id, month, year);
+    const suggestedCents = fixed ? fixedCategoryCents(d, c.id, month, year) : avgSpentCents(spend, c.id, month, year);
     const budgetCents = budgetByCategory.get(c.id) ?? suggestedCents;
     return {
       categoryId: c.id, name: c.name, group, fixed, budgetCents, suggestedCents,
-      spentCents: spentThisMonth(d, c.id, month, year),
+      spentCents: spentThisMonth(spend, c.id, month, year),
     };
   });
 
@@ -134,8 +134,8 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
   // Sem override, cai no padrão da categoria.
   let necessidadeSpentCents = 0;
   let desejoSpentCents = 0;
-  for (const t of d.transactions) {
-    if (t.kind !== 'expense' || !t.categoryId || t.refMonth !== month + 1 || t.refYear !== year) continue;
+  for (const t of spend) {
+    if (!t.categoryId || t.refMonth !== month + 1 || t.refYear !== year) continue;
     const effectiveGroup = t.budgetGroup ?? categoryGroup.get(t.categoryId) ?? null;
     if (effectiveGroup === 'necessidade') necessidadeSpentCents += t.amountCents;
     else if (effectiveGroup === 'desejo') desejoSpentCents += t.amountCents;

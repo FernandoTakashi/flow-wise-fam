@@ -17,6 +17,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { syncConnection } from '../_lib/bank.js';
+import { selectAll } from '../_lib/selectAll.js';
 import { importWallet } from '../_lib/bankImport.js';
 import { spDateISO } from '../_lib/shared.js';
 import { checkCreds, pluggyConfigured, PluggyError } from '../_lib/pluggy.js';
@@ -188,7 +189,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // trocar/desligar a conta zera o corte; conta nova já vem com corte
         if (accountId !== ba.account_id) importFrom = importFrom ?? null;
         const patch: Record<string, unknown> = { account_id: accountId };
-        if (importFrom !== undefined) patch.import_from = importFrom;
+        if (importFrom !== undefined) { patch.import_from = importFrom; patch.last_import_at = null; }
         const upd = await db.from('bank_accounts').update(patch).eq('id', ba.id);
         if (upd.error) throw upd.error;
         break;
@@ -204,7 +205,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             .eq('wallet_id', walletId).eq('account_id', ba.account_id).gte('date', importFrom).neq('source', 'import');
           if (del.error) throw del.error;
         }
-        const upd = await db.from('bank_accounts').update({ import_from: importFrom }).eq('id', ba.id);
+        const upd = await db.from('bank_accounts').update({ import_from: importFrom, last_import_at: null }).eq('id', ba.id);
         if (upd.error) throw upd.error;
         break;
       }
@@ -216,10 +217,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new HttpError(400, 'not_alignable', 'Só dá pra igualar o saldo de uma conta (não cartão) já ligada.');
         }
         const today = spDateISO(new Date());
-        const txs = await db.from('transactions').select('kind, amount_cents, transfer_credit')
-          .eq('account_id', ba.account_id).eq('status', 'cleared').lte('date', today);
-        if (txs.error) throw txs.error;
-        const moved = (txs.data ?? []).reduce((s, t) => {
+        const txs = await selectAll<{ kind: string; amount_cents: number; transfer_credit: boolean }>((from, to) => db.from('transactions')
+          .select('kind, amount_cents, transfer_credit')
+          .eq('account_id', ba.account_id).eq('status', 'cleared').lte('date', today).order('id').range(from, to));
+        const moved = txs.reduce((s, t) => {
           const v = Number(t.amount_cents);
           if (t.kind === 'income') return s + v;
           if (t.kind === 'expense') return s - v;

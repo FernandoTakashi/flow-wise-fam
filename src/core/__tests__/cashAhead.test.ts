@@ -56,6 +56,13 @@ describe('cashAhead', () => {
     expect(r.events.some((e) => e.dateISO === '2026-12-05')).toBe(false);
   });
 
+  it('débito agendado pelo banco entra na conta; o que já é de um fixo, não de novo', () => {
+    const agendado = { ...compra, id: 'a', accountId: 'c', cardInvoiceId: null, amountCents: 17000, date: '2027-01-11', refMonth: 1, refYear: 2027, status: 'pending' } as unknown as Transaction;
+    expect(cashAhead(base({ transactions: [agendado], recurrences: [] })).freeCents).toBe(670000 - 17000);
+    const claro = { ...agendado, recurrenceId: 'Claro', occMonth: 1, occYear: 2027 } as Transaction;
+    expect(cashAhead(base({ transactions: [claro], recurrences: [fixo('Claro', 'expense', 10, 26000)] })).freeCents).toBe(670000 - 17000);
+  });
+
   it('sem conta nenhuma pela frente, tudo é livre', () => {
     expect(cashAhead(base({ transactions: [], recurrences: [] }))).toMatchObject({ freeCents: 670000, events: [], next: null });
   });

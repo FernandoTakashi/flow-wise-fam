@@ -2,13 +2,14 @@
 // Espelha os cálculos do FinanceContext (saldo, resumo do mês, ocorrências).
 import { admin } from './supabaseAdmin.js';
 import { loadWalletBundle, type WalletBundle } from './finance.js';
+import { selectAll } from './selectAll.js';
 import { dayOfMonthISO, isoParts, formatBRL } from './shared.js';
 
 interface TxRow {
   amount_cents: number; kind: 'income' | 'expense' | 'transfer'; account_id: string;
   status: string; date: string; ref_month: number; ref_year: number;
   description: string | null; card_invoice_id: string | null; recurrence_id: string | null;
-  occ_month: number | null; occ_year: number | null;
+  occ_month: number | null; occ_year: number | null; transfer_credit: boolean;
 }
 
 export interface WalletContext {
@@ -31,10 +32,9 @@ const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho'
 
 export async function buildWalletContext(walletId: string, todayISO: string): Promise<WalletContext> {
   const bundle = await loadWalletBundle(walletId);
-  const { data: txData } = await admin().from('transactions')
-    .select('amount_cents, kind, account_id, status, date, ref_month, ref_year, description, card_invoice_id, recurrence_id, occ_month, occ_year')
-    .eq('wallet_id', walletId);
-  const txs = (txData ?? []) as TxRow[];
+  const txs = await selectAll<TxRow>((from, to) => admin().from('transactions')
+    .select('amount_cents, kind, account_id, status, date, ref_month, ref_year, description, card_invoice_id, recurrence_id, occ_month, occ_year, transfer_credit')
+    .eq('wallet_id', walletId).order('id').range(from, to));
 
   const { y, m } = isoParts(todayISO);            // m: 0-11
   const refMonth = m + 1;
@@ -50,15 +50,17 @@ export async function buildWalletContext(walletId: string, todayISO: string): Pr
       if (t.account_id !== a.id || t.status !== 'cleared' || t.date > todayISO) continue;
       if (t.kind === 'income') bal += t.amount_cents;
       else if (t.kind === 'expense') bal -= t.amount_cents;
-      else bal -= t.amount_cents; // transfer de conta de dinheiro = saída
+      else bal += t.transfer_credit ? t.amount_cents : -t.amount_cents;
     }
     return { id: a.id, nome: a.name, tipo: a.kind, saldo: formatBRL(bal) };
   });
 
   // resumo do mês por competência
   const refTx = txs.filter((t) => t.ref_month === refMonth && t.ref_year === y);
-  const entradas = refTx.filter((t) => t.kind === 'income' && t.status === 'cleared').reduce((s, t) => s + t.amount_cents, 0);
-  const saidas = refTx.filter((t) => t.kind === 'expense' && t.status === 'cleared').reduce((s, t) => s + t.amount_cents, 0);
+  // crédito no cartão é estorno: abate o gasto, não é dinheiro entrando
+  const entradas = refTx.filter((t) => t.kind === 'income' && t.status === 'cleared' && !cardIds.has(t.account_id)).reduce((s, t) => s + t.amount_cents, 0);
+  const saidas = refTx.filter((t) => t.status === 'cleared' && (t.kind === 'expense' || (t.kind === 'income' && cardIds.has(t.account_id))))
+    .reduce((s, t) => s + (t.kind === 'expense' ? t.amount_cents : -t.amount_cents), 0);
 
   // ocorrências de fixos deste mês (âncora recurrence_id + occ_month/occ_year)
   const isOcc = (t: TxRow) => t.occ_month === refMonth && t.occ_year === y;

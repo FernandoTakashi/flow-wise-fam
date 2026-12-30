@@ -12,7 +12,7 @@ import {
   BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, ComposedChart, Line, AreaChart, Area,
 } from 'recharts';
-import { cumulativeSpend, spendFilter, whoOf, WHO_JOINT } from '@/core';
+import { cumulativeSpend, spendTx, incomeFilter, whoOf, WHO_JOINT } from '@/core';
 import { useWhoOptions } from '@/hooks/use-who-options';
 import { formatBRL } from '@/lib/money';
 import { formatFullDate, isInMonth, isoParts, MONTHS_PT_SHORT } from '@/lib/dates';
@@ -50,13 +50,14 @@ export default function Reports() {
   };
 
   // competência: o cartão conta a fatura inteira; caixa: só o que já aconteceu
-  const isSpend = useMemo(
-    () => (lens === 'competencia' ? spendFilter(accounts) : (t: Transaction) => t.kind === 'expense' && t.status === 'cleared'),
-    [accounts, lens],
+  // (estorno do cartão entra negativo nos dois)
+  const spend = useMemo(
+    () => spendTx(transactions, accounts).filter((t) => lens === 'competencia' || t.status === 'cleared'),
+    [transactions, accounts, lens],
   );
+  const isIncome = useMemo(() => incomeFilter(accounts), [accounts]);
 
-  const expenses = useMemo(() => transactions.filter((t) => {
-    if (!isSpend(t)) return false;
+  const expenses = useMemo(() => spend.filter((t) => {
     if (!inRange(t)) return false;
     if (category && t.categoryId !== category) return false;
     if (memberId && whoOf(t) !== memberId) return false;
@@ -64,12 +65,12 @@ export default function Reports() {
     if (search && !(t.description || '').toLowerCase().includes(search.toLowerCase())) return false;
     return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [transactions, range, category, memberId, accountId, search, lens, isSpend]);
+  }), [spend, range, category, memberId, accountId, search, lens]);
 
   const incomes = useMemo(() => transactions.filter((t) =>
-    t.kind === 'income' && t.status === 'cleared' && inRange(t),
+    isIncome(t) && inRange(t),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [transactions, range, lens]);
+  ), [transactions, range, lens, isIncome]);
 
   const totalExpense = expenses.reduce((s, t) => s + t.amountCents, 0);
   const totalIncome = incomes.reduce((s, t) => s + t.amountCents, 0);
@@ -83,13 +84,13 @@ export default function Reports() {
       const key = t.categoryId ? categoryName(t.categoryId) : 'Sem categoria';
       map.set(key, (map.get(key) ?? 0) + t.amountCents);
     }
-    return [...map.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+    return [...map.entries()].map(([name, value]) => ({ name, value })).filter((x) => x.value > 0).sort((a, b) => b.value - a.value);
   }, [expenses, categoryName]);
 
   const byAccount = useMemo(() => {
     const map = new Map<string, number>();
     for (const t of expenses) map.set(accountName(t.accountId), (map.get(accountName(t.accountId)) ?? 0) + t.amountCents);
-    return [...map.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+    return [...map.entries()].map(([name, value]) => ({ name, value })).filter((x) => x.value > 0).sort((a, b) => b.value - a.value);
   }, [expenses, accountName]);
 
   const evolution = useMemo(() => {
@@ -101,12 +102,12 @@ export default function Reports() {
       const key = lens === 'competencia'
         ? (t: Transaction) => t.refMonth === m + 1 && t.refYear === y
         : (t: Transaction) => isInMonth(t.date, m, y);
-      const exp = transactions.filter((t) => isSpend(t) && key(t)).reduce((s, t) => s + t.amountCents, 0);
-      const inc = transactions.filter((t) => t.kind === 'income' && t.status === 'cleared' && key(t)).reduce((s, t) => s + t.amountCents, 0);
+      const exp = spend.filter(key).reduce((s, t) => s + t.amountCents, 0);
+      const inc = transactions.filter((t) => isIncome(t) && key(t)).reduce((s, t) => s + t.amountCents, 0);
       out.push({ name: `${MONTHS_PT_SHORT[m]}/${String(y).slice(2)}`, Despesas: exp, Receitas: inc, Saldo: inc - exp });
     }
     return out;
-  }, [transactions, range.b, lens, isSpend]);
+  }, [transactions, spend, range.b, lens, isIncome]);
 
   // velocidade de gasto: acumulado por dia (o último ponto é o total de despesas)
   const pace = useMemo(

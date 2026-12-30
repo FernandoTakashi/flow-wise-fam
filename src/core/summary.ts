@@ -1,6 +1,7 @@
 import { cards, cashBalanceCents } from './balances';
 import { computeInvoiceView } from './invoices';
 import { recurrenceOccurrences } from './recurrences';
+import { incomeFilter } from './spending';
 import type { FinanceData, MonthSummary } from './types';
 
 /** Resumo do mês: realizado por competência + pendências (fixos, faturas, previstos). */
@@ -9,7 +10,7 @@ export function monthSummary(d: FinanceData, month: number, year: number): Month
   const refTx = d.transactions.filter((t) => t.refMonth === month + 1 && t.refYear === year);
 
   const incomeRealizedCents = refTx
-    .filter((t) => t.kind === 'income' && t.status === 'cleared').reduce((s, t) => s + t.amountCents, 0);
+    .filter(incomeFilter(d.accounts)).reduce((s, t) => s + t.amountCents, 0);
   const directExpenseRealized = refTx
     .filter((t) => t.kind === 'expense' && t.status === 'cleared' && !cardIds.has(t.accountId))
     .reduce((s, t) => s + t.amountCents, 0);
@@ -20,10 +21,11 @@ export function monthSummary(d: FinanceData, month: number, year: number): Month
   let projectedCardCents = 0;
   for (const card of cards(d)) {
     const v = computeInvoiceView(d, card.id, month, year);
-    cardBillCents += v.postedCents;
+    // vale o total do banco: ele não detalha parcela de compra mais velha que o histórico
+    cardBillCents += v.totalCents;
     cardOpenCents += v.dueCents;
     // o que já foi pago da fatura (inteira ou adiantado) conta como gasto realizado
-    cardPaidCents += v.postedCents - Math.min(v.dueCents, v.postedCents);
+    cardPaidCents += v.totalCents - v.dueCents;
     projectedCardCents += v.projectedCents - v.postedCents;
   }
 
