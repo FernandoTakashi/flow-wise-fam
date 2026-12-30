@@ -191,7 +191,7 @@ interface FinanceApi {
   deleteAccount(id: UUID): Promise<void>;
 
   addCategory(c: { name: string; kind: CategoryKind; icon?: string; color?: string }): Promise<UUID>;
-  updateCategory(id: UUID, patch: Partial<{ name: string; icon: string; color: string; archived: boolean; budgetGroup: BudgetGroup | null }>): Promise<void>;
+  updateCategory(id: UUID, patch: Partial<{ name: string; icon: string | null; color: string; archived: boolean; budgetGroup: BudgetGroup | null }>): Promise<void>;
   deleteCategory(id: UUID): Promise<void>;
   /** só cria: quem chama marca o cartão ou o lançamento em seguida */
   addOtherPerson(p: { name: string; since: string }): Promise<UUID>;

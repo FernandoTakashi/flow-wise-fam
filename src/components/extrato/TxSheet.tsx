@@ -4,12 +4,13 @@ import { useFinance } from '@/contexts/FinanceContext';
 import { isCancelled, otherWho, personOfWho, theirPart, whoOf, whoPatch } from '@/core';
 import { useLast } from '@/hooks/use-last';
 import { useToast } from '@/hooks/use-toast';
-import { NEW_PERSON, useAccountOption, useCategoryOptions, useOtherOptions, useWhoOptions } from '@/hooks/use-options';
+import { NEW_CATEGORY, NEW_PERSON, newCategoryOption, useAccountOption, useCategoryOptions, useOtherOptions, useWhoOptions } from '@/hooks/use-options';
 import { formatDayMonthShort, MONTHS_PT } from '@/lib/dates';
 import { dayTitle } from '@/lib/statement';
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import type { Transaction } from '@/types';
+import { CategoryForm } from '@/components/CategoryForm';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Field } from '@/components/Field';
 import { FixoIcon } from '@/components/FixoIcon';
@@ -43,6 +44,7 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [naming, setNaming] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const account = accounts.find((a) => a.id === t.accountId);
   const peer = transactions.find((x) => x.id === t.transferPeerId);
@@ -68,12 +70,15 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
     finally { setBusy(false); }
   };
   const disabled = busy || locked;
+  const setCategory = (id: string) => run(() => updateTransaction(t.id, { categoryId: id || null }), 'Categoria trocada');
+  // as outras parcelas da compra vão junto
+  const saved = (t.installmentOf ?? 0) > 1 ? 'Guardado, com as outras parcelas' : 'Guardado';
   const giveTo = (personId: string) => updateTransaction(t.id, { otherPersonId: personId === account?.otherPersonId ? null : personId, otherCents: null });
   const pickWho = (v: string) => {
     if (v === NEW_PERSON) { setNaming(true); return; }
     const outside = personOfWho(v);
     // no cartão que outra pessoa usa, "é nosso" precisa ficar dito
-    void run(() => (outside ? giveTo(outside) : updateTransaction(t.id, { ...whoPatch(v), otherPersonId: null, otherCents: account?.otherPersonId ? 0 : null })), 'Guardado');
+    void run(() => (outside ? giveTo(outside) : updateTransaction(t.id, { ...whoPatch(v), otherPersonId: null, otherCents: account?.otherPersonId ? 0 : null })), outside || theirs || account?.otherPersonId ? saved : 'Guardado');
   };
 
   return (
@@ -86,10 +91,13 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
 
       {!move && (
         <>
-          <RowSelect grid label="Categoria" value={t.categoryId ?? ''} disabled={disabled} options={categories}
-            onChange={(v) => void run(() => updateTransaction(t.id, { categoryId: v || null }), 'Categoria trocada')} />
+          <RowSelect grid label="Categoria" value={t.categoryId ?? ''} disabled={disabled} options={[...categories, newCategoryOption]}
+            onChange={(v) => { if (v === NEW_CATEGORY) setCreating(true); else void setCategory(v); }} />
+          <Sheet open={creating} onClose={() => setCreating(false)} title="Nova categoria">
+            <CategoryForm key={`${creating}`} kind={income ? 'income' : 'expense'} action="Criar e usar" onDone={async (id) => { setCreating(false); await setCategory(id); }} />
+          </Sheet>
           <RowSelect label={income ? 'De quem' : 'Quem gastou'} value={person ? otherWho(person.id) : whoOf(accounts)(t)} disabled={disabled} options={who} onChange={pickWho} />
-          {person && theirs && <PartRow t={t} person={person} cents={theirs.cents} disabled={disabled} onSave={(cents) => run(() => updateTransaction(t.id, { otherPersonId: person.id, otherCents: cents }), 'Guardado')} />}
+          {person && theirs && <PartRow t={t} person={person} cents={theirs.cents} disabled={disabled} onSave={(cents) => run(() => updateTransaction(t.id, { otherPersonId: person.id, otherCents: cents }), saved)} />}
           <NewPerson open={naming} since={t.date} onClose={() => setNaming(false)} onCreated={giveTo} />
         </>
       )}

@@ -1,11 +1,12 @@
 // Uma fatura por dentro: quanto, quando e as compras. Usada no cartão aberto e na tela Meses.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
-import type { InvoiceView } from '@/core';
+import { type InvoiceView, theirPart } from '@/core';
 import type { Account } from '@/types';
 import { formatDayMonthShort } from '@/lib/dates';
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
+import { TxSheet } from '@/components/extrato/TxSheet';
 import { Button } from '@/components/ui/button';
 import { invoiceAmount } from './names';
 
@@ -21,8 +22,18 @@ function explain(v: InvoiceView): string {
 }
 
 export function InvoiceDetail({ card, view }: { card: Account; view: InvoiceView }) {
-  const { invoiceShare, otherPeople } = useFinance();
+  const { accounts, transactions, invoiceShare, otherPeople } = useFinance();
   const [all, setAll] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions]);
+  const partOf = theirPart(accounts);
+  /** a parcela que o banco ainda não listou abre pela última que ele listou */
+  const txOf = (key: string) => byId.get(key.replace(/^parc:/, ''));
+  const ownerOf = (key: string): string => {
+    const t = txOf(key); const part = t && partOf(t);
+    if (card.otherPersonId) return t && !part ? ', nosso' : '';
+    return part && part.cents > 0 ? `, de ${otherPeople.find((p) => p.id === part.personId)?.name ?? 'outra pessoa'}` : '';
+  };
   // no cartão que outra pessoa usa isso já está dito embaixo
   const theirs = card.otherPersonId ? [] : [...invoiceShare(card.id, view).byPerson].filter(([, cents]) => cents > 0)
     .map(([id, cents]) => `${formatBRL(cents)} de ${otherPeople.find((p) => p.id === id)?.name ?? 'outra pessoa'}`);
@@ -43,18 +54,22 @@ export function InvoiceDetail({ card, view }: { card: Account; view: InvoiceView
         {undetailed && ` O total é o cobrado pelo banco; as compras que ele detalhou somam ${formatBRL(view.postedCents)}.`}
         {theirs.length > 0 && ` Aqui dentro há ${theirs.join(' e ')}, fora dos seus gastos.`}
       </p>
+      {rows.length > 0 && <p className="mt-2 text-[15px] text-muted-foreground">Toque numa compra para mudar a categoria ou dizer de quem é.</p>}
       <ul className="mt-3">
         {rows.length === 0 && <li className="py-3 text-muted-foreground">Nenhuma compra nesta fatura.</li>}
         {(all ? rows : rows.slice(0, PREVIEW)).map((r) => (
-          <li key={r.key} className="flex justify-between gap-4 border-b border-border py-3">
-            <span className="min-w-0">
-              <span className="block truncate font-semibold">{merchantName(r.description)}</span>
-              <span className="block text-[14px] text-muted-foreground">
-                {formatDayMonthShort(r.dateISO)}
-                {r.installmentOf && r.installmentOf > 1 ? `, ${r.installmentNo} de ${r.installmentOf}${r.projected ? ', prevista' : ''}` : r.projected ? ', fixo previsto' : r.type === 'fixo' ? ', fixo' : ''}
+          <li key={r.key} className="border-b border-border">
+            <button type="button" disabled={!txOf(r.key)} onClick={() => setOpenId(txOf(r.key)?.id ?? null)}
+              className="flex w-full justify-between gap-4 py-3 text-left transition-colors active:bg-muted/70">
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">{merchantName(r.description)}</span>
+                <span className="block text-[14px] text-muted-foreground">
+                  {formatDayMonthShort(r.dateISO)}
+                  {r.installmentOf && r.installmentOf > 1 ? `, ${r.installmentNo} de ${r.installmentOf}${r.projected ? ', prevista' : ''}` : r.projected ? ', fixo previsto' : r.type === 'fixo' ? ', fixo' : ''}{ownerOf(r.key)}
+                </span>
               </span>
-            </span>
-            <span className="shrink-0 font-semibold">{formatBRL(r.amountCents)}</span>
+              <span className="shrink-0 font-semibold">{formatBRL(r.amountCents)}</span>
+            </button>
           </li>
         ))}
       </ul>
@@ -63,6 +78,7 @@ export function InvoiceDetail({ card, view }: { card: Account; view: InvoiceView
           {all ? 'Ver menos' : `Ver as ${rows.length} compras`}
         </Button>
       )}
+      <TxSheet tx={(openId && byId.get(openId)) || null} onClose={() => setOpenId(null)} />
     </div>
   );
 }

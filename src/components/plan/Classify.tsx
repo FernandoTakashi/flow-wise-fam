@@ -1,20 +1,19 @@
 // "O que foi isto?": um gasto por vez, um toque por resposta. Ninguém precisa terminar.
 import { useState } from 'react';
-import { Check, ChevronLeft, CircleHelp, Plus, Tag } from 'lucide-react';
+import { Check, ChevronLeft, CircleHelp, Plus } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { categoriesFor, looseCents, type LooseGroup } from '@/core';
+import { categoryIcon } from '@/hooks/use-category-icon';
 import { useAccountTitle } from '@/hooks/use-options';
 import { useToast } from '@/hooks/use-toast';
 import { MONTHS_PT } from '@/lib/dates';
-import { iconFor } from '@/lib/icons';
 import { formatBRL } from '@/lib/money';
 import { dayTitle } from '@/lib/statement';
 import { cn } from '@/lib/utils';
-import { Field } from '@/components/Field';
+import { CategoryForm } from '@/components/CategoryForm';
 import { NavRow } from '@/components/ListRow';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 
 const looseCount = (list: LooseGroup[]): number => list.reduce((s, g) => s + g.txs.length, 0);
 
@@ -45,7 +44,7 @@ export function ClassifySheet({ open, month, year, onClose }: { open: boolean; m
 
 function Queue({ month, year, onClose }: { month: number; year: number; onClose: () => void }) {
   const finance = useFinance();
-  const { today, categories, transactions, looseSpending, categorize, addCategory } = finance;
+  const { today, categories, transactions, looseSpending, categorize } = finance;
   const accountTitle = useAccountTitle();
   const { toast } = useToast();
   // a fila é a de quando a folha abriu: responder não embaralha o que falta
@@ -93,11 +92,11 @@ function Queue({ month, year, onClose }: { month: number; year: number; onClose:
         </p>
 
         {naming ? (
-          <NewCategory onCancel={() => setNaming(false)} onSave={async (name) => { const id = await addCategory({ name, kind: 'expense' }); setNaming(false); answer(id); }} />
+          <div className="mt-4"><CategoryForm kind="expense" action="Criar e usar" onCancel={() => setNaming(false)} onDone={(id) => { setNaming(false); answer(id); }} /></div>
         ) : (
           <div className="mt-5 grid grid-cols-3 gap-2">
             {categoriesFor({ categories, transactions }, g.guess).map((c) => {
-              const Icon = iconFor(c.name)?.Icon ?? Tag;
+              const Icon = categoryIcon(c);
               const on = answers[g.key] === c.id; const guess = !answers[g.key] && c.id === g.guess;
               return (
                 <button key={c.id} type="button" onClick={() => answer(c.id)}
@@ -122,23 +121,5 @@ function Queue({ month, year, onClose }: { month: number; year: number; onClose:
         </div>
       )}
     </div>
-  );
-}
-
-function NewCategory({ onSave, onCancel }: { onSave: (name: string) => Promise<void>; onCancel: () => void }) {
-  const { toast } = useToast();
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  return (
-    <form className="mt-5 grid gap-3" onSubmit={async (e) => {
-      e.preventDefault();
-      setBusy(true);
-      try { await onSave(name.trim()); }
-      catch (err) { setBusy(false); toast({ title: 'Não deu certo', description: (err as Error).message, variant: 'destructive' }); }
-    }}>
-      <Field label="Nome da categoria"><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Beleza, Pets, Família…" /></Field>
-      <Button type="submit" disabled={busy || !name.trim()}>{busy ? 'Criando…' : 'Criar e usar'}</Button>
-      <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Voltar</Button>
-    </form>
   );
 }

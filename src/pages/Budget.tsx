@@ -1,7 +1,7 @@
 // Orçamento: os três tetos da renda, quanto ainda dá para gastar e o que fazer a respeito.
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CircleDashed, Tag } from 'lucide-react';
+import { CircleDashed } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { BigMoney } from '@/components/BigMoney';
 import { CategorySheet, type CategoryRef } from '@/components/CategorySheet';
@@ -16,7 +16,7 @@ import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { type BudgetRow, BudgetSummary, perDayText } from '@/core';
 import { useRun } from '@/hooks/use-run';
-import { iconFor } from '@/lib/icons';
+import { useCategoryIcon } from '@/hooks/use-category-icon';
 import { MONTHS_PT } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
@@ -108,7 +108,8 @@ function Categories({ b, month, year, when }: { b: BudgetSummary; month: number;
 }
 
 function CategoryRow({ r, top, compare, onClick }: { r: BudgetRow; top: number; compare: boolean; onClick: () => void }) {
-  const Icon = r.categoryId ? iconFor(r.name)?.Icon ?? Tag : CircleDashed;
+  const iconOf = useCategoryIcon();
+  const Icon = r.categoryId ? iconOf(r.categoryId) : CircleDashed;
   const mark = compare ? r.limitCents ?? r.normalCents : null;
   const over = compare && r.overCents > 0;
   const width = (cents: number) => `${(cents / top) * 100}%`;

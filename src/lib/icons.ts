@@ -56,6 +56,9 @@ export const ICONS: IconDef[] = [
 const BY_KEY = new Map(ICONS.map((i) => [i.key, i]));
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+/** O desenho que a pessoa escolheu, ou vazio: as categorias antigas guardam nomes que não estão na lista. */
+export const chosenIcon = (key?: string | null): string => (key && BY_KEY.has(key) ? key : '');
+
 const find = (text: string): IconDef | undefined => ICONS.find((i) => i.words.test(plain(text)));
 
 /** O escolhido; senão pelo nome; senão pela categoria. */

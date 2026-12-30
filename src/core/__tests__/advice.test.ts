@@ -82,6 +82,16 @@ describe('advice', () => {
     expect(a[0].text).toContain('Aluguel');
   });
 
+  it('empréstimo quitado explica o mês, em vez de virar algo a renegociar', () => {
+    const loan = rec({ id: 'emp', description: 'Empréstimo', amountCents: 200000, installmentsTotal: 2, installmentsDone: 1, startDate: '2026-12-01' });
+    const pay = tx({ amountCents: 200000, recurrenceId: 'emp', occMonth: 12, occYear: 2026 });
+    const bills = (rentCents: number) => advice(base({ recurrences: [salary, rec({ amountCents: rentCents }), loan], transactions: [pay] })).find((x) => x.kind === 'bills')?.text;
+    expect(bills(400000)).toContain('Empréstimo: R$');
+    expect(bills(400000)).toContain('para quitar');
+    expect(bills(620000)).toContain('Aluguel');
+    expect(bills(620000)).not.toContain('Empréstimo');
+  });
+
   it('diz o dia em que o dinheiro do dia a dia acaba, sem contar parcela antiga como ritmo', () => {
     const a = advice(base({ transactions: [tx({ amountCents: 200000, categoryId: 'com' })] })).find((x) => x.kind === 'pace');
     expect(a?.title).toContain('dia 15'); // R$ 200 por dia, sobram R$ 1.000

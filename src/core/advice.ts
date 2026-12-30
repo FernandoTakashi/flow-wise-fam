@@ -72,11 +72,20 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
 
   // --- contas fixas acima da metade da renda ---
   if (b.incomeCents > 0 && b.billsCents > b.fixedCapCents) {
-    const big = d.recurrences.filter((r) => r.active && r.kind === 'expense' && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today))
+    // empréstimo quitado pesou neste mês, mas não há mais o que renegociar
+    const paidOff = d.recurrences.filter((r) => r.active && r.kind === 'expense' && r.installmentsTotal
+      && (r.installmentsDone ?? 0) + d.transactions.filter((t) => t.recurrenceId === r.id && t.status === 'cleared').length >= r.installmentsTotal);
+    const paidIds = new Set(paidOff.map((r) => r.id));
+    const paidTx = spent.filter((t) => isFixed(t) && t.recurrenceId && paidIds.has(t.recurrenceId));
+    const paidCents = paidTx.reduce((s, t) => s + t.amountCents, 0);
+    const paidNames = paidOff.filter((r) => paidTx.some((t) => t.recurrenceId === r.id)).map((r) => r.description);
+    const onlyLoan = paidCents > 0 && b.billsCents - paidCents <= b.fixedCapCents;
+    const big = d.recurrences.filter((r) => !paidIds.has(r.id) && r.active && r.kind === 'expense' && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today))
       .sort((a, c) => c.amountCents - a.amountCents).slice(0, 2).map((r) => r.description);
     out.push({
       key: 'bills', kind: 'bills', title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade da renda`,
-      text: big.length > 0 ? `As que mais pesam: ${list(big)}. Veja se dá para renegociar ou encerrar alguma.` : 'Veja se dá para renegociar ou encerrar alguma.',
+      text: onlyLoan ? `Foi por causa de ${list(paidNames)}: ${formatBRL(paidCents)} para quitar. Sem isso, elas cabem na metade.`
+        : big.length > 0 ? `As que mais pesam: ${list(big)}. Veja se dá para renegociar ou encerrar alguma.` : 'Veja se dá para renegociar ou encerrar alguma.',
     });
   }
 

@@ -1,11 +1,11 @@
 // Opções com desenho pros seletores: contas, cartões, categorias e pessoas.
-import { CircleDashed, Tag, UserPlus, Users } from 'lucide-react';
+import { CircleDashed, Plus, UserPlus, Users } from 'lucide-react';
 import { Badge } from '@/components/Row';
 import type { Option } from '@/components/Picker';
 import { accountTitle } from '@/components/bank/names';
 import { useFinance } from '@/contexts/FinanceContext';
 import { bankKey, otherWho, WHO_JOINT, WHO_NONE } from '@/core';
-import { iconFor } from '@/lib/icons';
+import { categoryIcon } from './use-category-icon';
 import type { Account, CategoryKind } from '@/types';
 
 /** nome da conta como a pessoa a conhece: "Itaú de Ana", "Nubank Platinum" */
@@ -30,12 +30,16 @@ export function useAccountOption(): (a: Account) => Option {
   };
 }
 
+/** escolher isto abre o formulário de categoria nova */
+export const NEW_CATEGORY = 'nova';
+export const newCategoryOption: Option = { value: NEW_CATEGORY, label: 'Criar outra', icon: <Plus className="h-6 w-6" /> };
+
 export function useCategoryOptions(kind: CategoryKind, empty = 'Sem categoria', emptyValue = ''): Option[] {
   const { activeCategories } = useFinance();
   return [
     { value: emptyValue, label: empty, icon: <CircleDashed className="h-6 w-6" /> },
     ...activeCategories.filter((c) => c.kind === kind).map((c) => {
-      const Icon = iconFor(c.name)?.Icon ?? Tag;
+      const Icon = categoryIcon(c);
       return { value: c.id, label: c.name, icon: <Icon className="h-6 w-6" /> };
     }),
   ];

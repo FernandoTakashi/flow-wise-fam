@@ -78,7 +78,9 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
     }
     const t = e.tx!;
     const part = t.otherCents != null && t.otherCents < t.amountCents;
-    return { name: merchantName(t.description), sub: `${formatDayMonthShort(t.date)}${part ? `, parte de ${formatBRL(t.amountCents)}` : ''}` };
+    const card = accounts.find((a) => a.id === t.accountId && a.kind === 'card');
+    const parcel = (t.installmentOf ?? 0) > 1 ? `, ${t.installmentNo} de ${t.installmentOf}` : '';
+    return { name: merchantName(t.description), sub: `${formatDayMonthShort(t.date)}${parcel}${card ? `, no ${accountLabel(card)}` : ''}${part ? `, parte de ${formatBRL(t.amountCents)}` : ''}` };
   };
 
   if (editing) return <EditPerson b={b} onDone={() => setEditing(false)} />;

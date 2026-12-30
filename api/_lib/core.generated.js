@@ -643,12 +643,18 @@ function advice(d, budget) {
     }
   }
   if (b.incomeCents > 0 && b.billsCents > b.fixedCapCents) {
-    const big = d.recurrences.filter((r) => r.active && r.kind === "expense" && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today)).sort((a, c) => c.amountCents - a.amountCents).slice(0, 2).map((r) => r.description);
+    const paidOff = d.recurrences.filter((r) => r.active && r.kind === "expense" && r.installmentsTotal && (r.installmentsDone ?? 0) + d.transactions.filter((t) => t.recurrenceId === r.id && t.status === "cleared").length >= r.installmentsTotal);
+    const paidIds = new Set(paidOff.map((r) => r.id));
+    const paidTx = spent.filter((t) => isFixed(t) && t.recurrenceId && paidIds.has(t.recurrenceId));
+    const paidCents = paidTx.reduce((s, t) => s + t.amountCents, 0);
+    const paidNames = paidOff.filter((r) => paidTx.some((t) => t.recurrenceId === r.id)).map((r) => r.description);
+    const onlyLoan = paidCents > 0 && b.billsCents - paidCents <= b.fixedCapCents;
+    const big = d.recurrences.filter((r) => !paidIds.has(r.id) && r.active && r.kind === "expense" && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today)).sort((a, c) => c.amountCents - a.amountCents).slice(0, 2).map((r) => r.description);
     out.push({
       key: "bills",
       kind: "bills",
       title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade da renda`,
-      text: big.length > 0 ? `As que mais pesam: ${list(big)}. Veja se dá para renegociar ou encerrar alguma.` : "Veja se dá para renegociar ou encerrar alguma."
+      text: onlyLoan ? `Foi por causa de ${list(paidNames)}: ${formatBRL(paidCents)} para quitar. Sem isso, elas cabem na metade.` : big.length > 0 ? `As que mais pesam: ${list(big)}. Veja se dá para renegociar ou encerrar alguma.` : "Veja se dá para renegociar ou encerrar alguma."
     });
   }
   const lastDay = new Date(y, m + 1, 0).getDate();
@@ -764,6 +770,8 @@ function othersBalances(d) {
   const part = theirPart(d.accounts);
   const accountOf = new Map(d.accounts.map((a) => [a.id, a]));
   const views = /* @__PURE__ */ new Map();
+  const marked = new Map(d.transactions.filter((t) => t.otherPersonId).map((t) => [t.id, t]));
+  const markedCards = new Set([...marked.values()].map((t) => t.accountId));
   const viewOf = (cardId, refMonth, refYear) => {
     const key = `${cardId}|${refYear}|${refMonth}`;
     const v = views.get(key) ?? computeInvoiceView(d, cardId, refMonth - 1, refYear);
@@ -781,11 +789,30 @@ function othersBalances(d) {
         if (cents2 !== 0) entries.push({ key: `fatura:${inv.id}`, kind: "invoice", id: card.id, dateISO: view.dueISO, cents: -cents2, view });
       }
     }
+    for (const card of d.accounts.filter((a) => a.kind === "card" && a.otherPersonId !== person.id && markedCards.has(a.id))) {
+      for (const inv of d.invoices.filter((i) => i.accountId === card.id)) {
+        const view = viewOf(card.id, inv.refMonth, inv.refYear);
+        if (view.dueISO < person.since || view.phase === "upcoming") continue;
+        for (const r of view.rows) {
+          const listed = marked.get(r.key);
+          const t = listed ?? marked.get(r.key.replace(/^parc:/, ""));
+          const theirs = t && part(t);
+          if (!t || theirs?.personId !== person.id || theirs.cents === 0) continue;
+          entries.push({
+            key: listed ? t.id : `${inv.id}:${r.key}`,
+            kind: "tx",
+            id: t.id,
+            dateISO: r.dateISO,
+            cents: r.amountCents < 0 ? theirs.cents : -theirs.cents,
+            tx: listed ?? { ...t, date: r.dateISO, installmentNo: r.installmentNo }
+          });
+        }
+      }
+    }
     for (const t of d.transactions) {
       const theirs = part(t);
       const account = accountOf.get(t.accountId);
-      if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.otherPersonId === person.id || t.date < person.since) continue;
-      if (account.kind === "card" ? viewOf(t.accountId, t.refMonth, t.refYear).phase === "upcoming" : t.status !== "cleared" || t.date > d.today) continue;
+      if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.kind === "card" || t.date < person.since || t.status !== "cleared" || t.date > d.today) continue;
       entries.push({ key: t.id, kind: "tx", id: t.id, dateISO: t.date, cents: t.kind === "income" ? theirs.cents : -theirs.cents, tx: t });
     }
     entries.sort((a, b) => b.dateISO.localeCompare(a.dateISO));

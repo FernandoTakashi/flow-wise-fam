@@ -93,6 +93,18 @@ describe('othersBalances', () => {
     const d = base({ transactions: [onCard('meu', 6, { amountCents: 8000, otherPersonId: 'bia' }), onCard('meu', 6, { kind: 'income', amountCents: 3000, otherPersonId: 'bia' })] });
     expect(cents(d)).toBe(-5000);
   });
+  it('no nosso cartão vale o vencimento da fatura, não o dia da compra', () => {
+    const buy = onCard('meu', 6, { amountCents: 8000, date: '2026-06-02', otherPersonId: 'bia' });
+    expect(cents(base({ otherPeople: [bia({ since: '2026-06-16' })], transactions: [buy] }))).toBe(-8000);
+    expect(cents(base({ otherPeople: [bia({ since: '2026-07-11' })], transactions: [buy] }))).toBe(0);
+  });
+  it('parcela dela que o banco ainda não listou já conta, uma por fatura', () => {
+    const old = onCard('meu', 5, { amountCents: 5000, otherPersonId: 'bia', installmentNo: 2, installmentOf: 6, date: '2026-05-20' });
+    const d = base({ otherPeople: [bia({ since: '2026-06-16' })], transactions: [old], invoices: [inv('meu', 5, { status: 'paid', bankTotalCents: 5000 }), inv('meu', 6), inv('meu', 7)] });
+    expect(cents(d)).toBe(-5000);
+    expect(othersBalances(d)[0].entries[0].tx?.installmentNo).toBe(3);
+    expect(invoiceShare(d, 'meu', computeInvoiceView(d, 'meu', 5, 2026)).theirCents).toBe(5000);
+  });
   it('compra nossa no cartão dela não é dívida, e estorno diminui a fatura', () => {
     const d = base({ transactions: [onCard('dela', 6, { amountCents: 50000 }), onCard('dela', 6, { amountCents: 20000, otherCents: 0 }), onCard('dela', 6, { kind: 'income', amountCents: 4000 })] });
     expect(cents(d)).toBe(-46000);
