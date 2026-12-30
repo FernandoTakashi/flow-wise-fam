@@ -11,7 +11,7 @@ import { categoryIcon } from '@/hooks/use-category-icon';
 import { useLast } from '@/hooks/use-last';
 import { useRun } from '@/hooks/use-run';
 import { cn } from '@/lib/utils';
-import { missingCarCategories } from '@/lib/carCategories';
+import { missingCarCategories, olderCarSpending } from '@/lib/carCategories';
 import { apiFetch } from '@/lib/api';
 import type { Category, CategoryKind } from '@/types';
 
@@ -62,14 +62,25 @@ const listOf = (names: string[]): string => (names.length > 1 ? `${names.slice(0
 
 /** Tudo do carro ainda cai em Transporte: um toque cria as categorias e reclassifica o que já veio. */
 function SplitCar() {
-  const { categories, walletId, addCategory, reload } = useFinance();
+  const { categories, transactions, walletId, isPeriodLocked, addCategory, reload } = useFinance();
   const { busy, run } = useRun();
   const missing = missingCarCategories(categories);
-  if (missing.length < 2) return null;
+  const older = useMemo(() => olderCarSpending(categories, transactions, isPeriodLocked), [categories, transactions, isPeriodLocked]);
+  const bank = (action: string) => apiFetch('/bank', { method: 'POST', body: JSON.stringify({ walletId, action }) });
+  if (missing.length < 2) {
+    if (older === 0 && !busy) return null;
+    return (
+      <div className="mb-3 mt-4 rounded-[22px] bg-muted p-[18px]">
+        <h2 className="font-sans text-[17px] font-semibold tracking-normal">Separar os meses antigos</h2>
+        <p className="mt-1 text-[15px] text-muted-foreground">Ainda há gastos antigos do carro em Transporte. Eles vão para as categorias que você criou; o que você já escolheu fica como está.</p>
+        <Button className="mt-4" disabled={busy} onClick={() => run(async () => { await bank('separate'); await reload(); }, 'Meses antigos separados')}>{busy ? 'Separando…' : 'Separar'}</Button>
+      </div>
+    );
+  }
   const split = async () => {
     for (const name of missing) await addCategory({ name, kind: 'expense' });
     // reler o banco move o que já está no app; sem conexão agora, a próxima leitura faz isso
-    try { await apiFetch('/bank', { method: 'POST', body: JSON.stringify({ walletId, action: 'import' }) }); await reload(); }
+    try { await bank('import'); await bank('separate'); await reload(); }
     catch (e) { console.warn('[separar carro]', e); }
   };
   return (

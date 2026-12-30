@@ -811,9 +811,9 @@ function looseSpending(d, month, year) {
   };
   const groups = /* @__PURE__ */ new Map();
   for (const t of loose) {
-    const place = placeKey(t.description);
-    const key = place ?? t.id;
-    const g = groups.get(key) ?? { key, name: txName(t), txs: [], ids: [], cents: 0, guess: guessFor(place) };
+    const place2 = placeKey(t.description);
+    const key = place2 ?? t.id;
+    const g = groups.get(key) ?? { key, name: txName(t), txs: [], ids: [], cents: 0, guess: guessFor(place2) };
     g.ids.push(t.id);
     if (t.refMonth === month + 1 && t.refYear === year) {
       g.txs.push(t);
@@ -1215,6 +1215,26 @@ function groupTx(d, list2, by) {
   return [...groups.values()].sort((a, b) => by === "month" ? a.key.localeCompare(b.key) : b.cents - a.cents);
 }
 
+// src/core/separate.ts
+var place = (t) => merchantName(t.description).trim().toLowerCase();
+function separable(entries, generalId) {
+  const decided = new Set(entries.filter((t) => t.categoryChosen).map(place));
+  return entries.filter((t) => t.source === "import" && t.categoryId === generalId && !t.categoryChosen && !t.recurrenceId && !decided.has(place(t)));
+}
+function separateByPlace(entries, generalId, specificIds) {
+  const specific = new Set(specificIds);
+  const known = /* @__PURE__ */ new Map();
+  for (const t of entries) {
+    if (t.source !== "import" || !t.categoryId || !specific.has(t.categoryId) || t.categoryChosen || t.recurrenceId) continue;
+    const before = known.get(place(t));
+    known.set(place(t), before === void 0 || before === t.categoryId ? t.categoryId : null);
+  }
+  return new Map(separable(entries, generalId).flatMap((t) => {
+    const to = known.get(place(t));
+    return to ? [[t.id, to]] : [];
+  }));
+}
+
 // src/lib/walletRows.ts
 var mapProfile = (r) => ({
   id: r.id,
@@ -1422,6 +1442,8 @@ export {
   purchaseKey,
   recurrenceOccurrences,
   searchTx,
+  separable,
+  separateByPlace,
   spendingAccounts,
   toFinanceData,
   txName

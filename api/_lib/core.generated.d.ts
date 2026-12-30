@@ -56,6 +56,11 @@ export function searchTx(d: FinanceData, q: TxQuery): TxFound;
 export function groupTx(d: FinanceData, list: CoreTransaction[], by: TxGroupBy): TxGroup[];
 export function isCancelled(t: CoreTransaction): boolean;
 /** o nome que a pessoa deu, senão o do banco legível */
+interface SeparableEntry {
+  id: string; description: string; source: 'import' | 'manual'; categoryId?: string; categoryChosen?: boolean; recurrenceId?: string;
+}
+export function separable<T extends SeparableEntry>(entries: T[], generalId: string): T[];
+export function separateByPlace(entries: SeparableEntry[], generalId: string, specificIds: string[]): Map<string, string>;
 export function txName(t: { description: string; note?: string | null; source: string }): string;
 /** gasto lançado antes do banco: acontece uma vez só */
 export function isOnce(r: { startDate: string; endDate?: string | null; installmentsTotal?: number | null }): boolean;

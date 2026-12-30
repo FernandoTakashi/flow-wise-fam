@@ -50,6 +50,16 @@ export const isInvestMove = (categoryId: string | null | undefined, description:
 const namesFor = (code: string): string[] =>
   BY_CODE.filter(([p]) => code.startsWith(p)).sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? [];
 
+/** A categoria geral da carteira e as mais específicas que a pessoa criou a partir dela. */
+export function specificOf(general: string, categories: CategoryRef[]): { generalId: string | null; specificIds: string[] } {
+  const idsOf = (names: string[]) => {
+    const wanted = new Set(names.map(normalizeDesc));
+    return categories.filter((c) => c.kind === 'expense' && wanted.has(normalizeDesc(c.name))).map((c) => c.id);
+  };
+  const names = BY_CODE.filter(([, n]) => n.length > 1 && n[n.length - 1] === general).flatMap(([, n]) => n.slice(0, -1));
+  return { generalId: idsOf([general])[0] ?? null, specificIds: idsOf(names) };
+}
+
 /** Categoria da carteira pra um lançamento da Pluggy (null = carteira sem categoria equivalente). */
 export function autoCategory(
   pluggyCategoryId: string | null | undefined, description: string, kind: string, categories: CategoryRef[],

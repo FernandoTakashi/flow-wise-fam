@@ -18,4 +18,5 @@ export { isCancelled } from './refunds';
 export { monthSummary } from './summary';
 export { aheadEntries, isOnce, recurrenceOccurrences } from './recurrences';
 export { txName } from './names';
+export { separable, separateByPlace } from './separate';
 export { toFinanceData } from '@/lib/walletRows';

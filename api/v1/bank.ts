@@ -10,6 +10,7 @@
 //     'connect'           { itemId }                  conecta um banco com a credencial de quem chama
 //     'refresh'                                       relê status e saldos
 //     'import'                                        relê e importa os lançamentos das contas com corte
+//     'separate'                                      tira de Transporte o que é antigo e já tem categoria própria
 //     'link'              { bankAccountId, accountId | 'new' | null }  liga (ou cria) a conta da carteira
 //     'setCutoff'         { bankAccountId, importFrom | null, deleteManual? }  data de corte da conta
 //     'alignBalance'      { bankAccountId }           saldo inicial p/ o app bater com o banco
@@ -19,6 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { syncConnection } from '../_lib/bank.js';
 import { selectAll } from '../_lib/selectAll.js';
 import { importWallet } from '../_lib/bankImport.js';
+import { separateOlder } from '../_lib/recategorize.js';
 import { spDateISO } from '../_lib/shared.js';
 import { checkCreds, pluggyConfigured, PluggyError } from '../_lib/pluggy.js';
 import { credsKeyConfigured, encryptSecret } from '../_lib/pluggyCreds.js';
@@ -27,7 +29,7 @@ import { requireMember, requireUser } from './_util.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const CALLS_PLUGGY = new Set(['saveCredentials', 'connect', 'refresh', 'import']);
+const CALLS_PLUGGY = new Set(['saveCredentials', 'connect', 'refresh', 'import', 'separate']);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Body = Record<string, any> & { walletId?: string; action?: string };
@@ -153,6 +155,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         await syncAll(db, walletId);
         const r = await importWallet(db, walletId);
         res.status(200).json({ import: r, ...(await listState(db, walletId, user.id)) });
+        return;
+      }
+      case 'separate': {
+        res.status(200).json(await separateOlder(db, walletId));
         return;
       }
       case 'link': {
