@@ -83,14 +83,33 @@ export function categoryHistory(
   });
 }
 
+/** É conta fixa se a conta valia no mês que o lançamento paga; de conta que acabou, é gasto comum. */
+function fixedFilter(d: FinanceData): (t: Transaction) => boolean {
+  const byMonth = new Map<string, Set<UUID>>();
+  return (t) => {
+    if (!t.recurrenceId || !t.occMonth || !t.occYear) return false;
+    const key = `${t.occYear}-${t.occMonth}`;
+    let ids = byMonth.get(key);
+    if (!ids) byMonth.set(key, ids = new Set(recurrenceOccurrences(d, t.occMonth - 1, t.occYear).flatMap((o) => o.txId ?? [])));
+    return ids.has(t.id);
+  };
+}
+
 export function computeBudget(d: FinanceData, month: number, year: number): BudgetSummary {
   const now = inMonth(month, year);
   const spend = spendTx(d.transactions, d.accounts);
   const spent = spend.filter(now);
 
+  // cada lançamento conta uma vez, no mês dele; da previsão só entra o que ainda não virou lançamento
+  const received = d.transactions.filter(incomeFilter(d.accounts));
+  const real = new Set([...spend, ...received].map((t) => t.id));
+  const expected = (kind: 'income' | 'expense') => recurrenceOccurrences(d, month, year)
+    .filter((o) => o.recurrence.kind === kind && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
+  const isFixed = fixedFilter(d);
+
   const fixedIncome = fixedIncomeCents(d, month, year);
-  const income = fixedIncome + sum(d.transactions.filter((t) => now(t) && !t.recurrenceId && incomeFilter(d.accounts)(t)));
-  const bills = recurrenceOccurrences(d, month, year).filter((o) => o.recurrence.kind === 'expense').reduce((s, o) => s + o.amountCents, 0);
+  const income = expected('income') + sum(received.filter(now));
+  const bills = expected('expense') + sum(spent.filter(isFixed));
   const suggestedSave = Math.round(fixedIncome * SAVE_SHARE);
   const saveTarget = d.saveGoalCents ?? suggestedSave;
 
@@ -99,7 +118,7 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
     const view = computeInvoiceView(d, card.id, month, year);
     return s + Math.max(0, view.totalCents - view.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0));
   }, 0);
-  const everyday = sum(spent.filter((t) => !t.recurrenceId)) + undetailed;
+  const everyday = sum(spent.filter((t) => !isFixed(t))) + undetailed;
 
   // meses sem nenhum gasto (antes de conectar o banco) não puxam o normal pra baixo
   const past = Array.from({ length: NORMAL_MONTHS }, (_, i) => new Date(year, month - 1 - i, 1))
@@ -115,7 +134,7 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
     const news = limitCents != null || extra >= Math.max(OVER_MIN_CENTS, (normalCents ?? 0) * OVER_MIN_SHARE);
     return {
       categoryId, name, spentCents, limitCents, normalCents,
-      fixedCents: Math.min(spentCents, Math.max(0, sum(mine.filter((t) => t.recurrenceId)))),
+      fixedCents: Math.min(spentCents, Math.max(0, sum(mine.filter(isFixed)))),
       overCents: news ? Math.max(0, extra) : 0,
     };
   };

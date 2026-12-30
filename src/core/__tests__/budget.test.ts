@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Category, CategoryBudget, Recurrence, Transaction } from '@/types';
 import type { FinanceData } from '@/core';
-import { categoryHistory, computeBudget, fixedIncomeCents, investedCents } from '@/core';
+import { categoryHistory, computeBudget, fixedIncomeCents, investedCents, monthSummary } from '@/core';
 
 const cat = (o: Partial<Category>): Category => ({
   id: 'c', walletId: 'w', name: 'Categoria', kind: 'expense', icon: null, color: null,
@@ -90,6 +90,32 @@ describe('computeBudget', () => {
     const b = computeBudget(d, 5, 2026);
     expect(b).toMatchObject({ billsCents: 160000, everydayCents: 20000 });
     expect(b.rows[0]).toMatchObject({ spentCents: 180000, fixedCents: 160000 });
+  });
+
+  it('gasto ligado a uma conta que já acabou não some: vira dia a dia', () => {
+    const d = base({
+      recurrences: [salary, { ...rent, active: false }], categories: [cat({ id: 'casa' })],
+      transactions: [tx({ amountCents: 150000, categoryId: 'casa', recurrenceId: 'aluguel', occMonth: 6, occYear: 2026 })],
+    });
+    const b = computeBudget(d, 5, 2026);
+    expect(b).toMatchObject({ billsCents: 0, everydayCents: 150000 });
+    expect(b.rows[0]).toMatchObject({ spentCents: 150000, fixedCents: 0 });
+  });
+
+  it('conta paga adiantada conta só no mês em que saiu, e o total bate com o de Meses', () => {
+    const d = base({
+      recurrences: [salary, rent],
+      transactions: [
+        tx({ amountCents: 150000, recurrenceId: 'aluguel', occMonth: 6, occYear: 2026 }),
+        tx({ amountCents: 155000, date: '2026-06-30', recurrenceId: 'aluguel', occMonth: 7, occYear: 2026 }),
+        tx({ kind: 'income', amountCents: 510000, recurrenceId: 'salario', occMonth: 6, occYear: 2026 }),
+        tx({ amountCents: 20000 }),
+      ],
+    });
+    expect(computeBudget(d, 5, 2026)).toMatchObject({ billsCents: 305000, everydayCents: 20000, incomeCents: 510000 });
+    expect(computeBudget(d, 6, 2026).billsCents).toBe(0);
+    const m = monthSummary(d, 5, 2026);
+    expect(m.expenseRealizedCents + m.pendingExpenseCents).toBe(325000);
   });
 
   it('entrada além da renda fixa aumenta o que cabe, mas não a meta de guardar', () => {
