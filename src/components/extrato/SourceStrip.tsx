@@ -33,7 +33,7 @@ export function SourceStrip({ kind, value, onPick }: { kind: 'account' | 'card';
           ) : (
             <button key={a.id} {...common}
               className={cn('relative flex h-[60px] shrink-0 snap-start items-center gap-2.5 rounded-[18px] pl-2.5 pr-4 text-left transition-[transform,opacity] active:scale-[.97]', on ? 'bg-ink text-white' : 'bg-muted', value && !on && 'opacity-55')}>
-              <span data-bank={bank} className={cn('bank-tone h-9 w-9 overflow-hidden rounded-[11px]', bank === 'itau' ? 'p-[3px]' : 'p-[7px]')}><BankLogo bank={bank} /></span>
+              <span data-bank={bank} className={cn('bank-tone block h-9 w-9 overflow-hidden rounded-[11px]', bank === 'itau' ? 'p-[3px]' : 'p-[7px]')}><BankLogo bank={bank} /></span>
               <span><span className="block font-semibold leading-tight">{bank === 'outro' ? accountLabel(a) : BANK_NAME[bank]}</span>{owner(a) && <span className={cn('block text-[14px] leading-tight', !on && 'text-muted-foreground')}>{owner(a)}</span>}</span>
             </button>
           );

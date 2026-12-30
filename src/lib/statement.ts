@@ -2,8 +2,9 @@
 import type { Account, Transaction } from '@/types';
 import { addDaysISO, formatDayMonthShort, isoParts, parseISO } from './dates';
 
-/** aparece só uma perna de cada transferência entre contas da casa */
+/** aparece só uma perna de cada transferência entre contas da casa; "não teve" (zero) mora em Contas fixas */
 export function isStatementRow(t: Transaction, cardIds: Set<string>, accountId: string): boolean {
+  if (t.amountCents === 0) return false;
   if (t.kind !== 'transfer' || !t.transferCredit) return true;
   if (accountId) return t.accountId === accountId;
   return !t.transferPeerId && !cardIds.has(t.accountId);

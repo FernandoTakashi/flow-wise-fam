@@ -134,10 +134,10 @@ function Fixos({ month, year, future }: { month: number; year: number; future: b
   const missing = openNames.length > 1 ? `${openNames.slice(0, -1).join(', ')} e ${openNames[openNames.length - 1]}` : openNames[0];
   const text = future
     ? `${bills.length} a pagar, ${formatBRL(bills.reduce((s, o) => s + o.amountCents, 0))}`
-    : [bills.length > 0 && count(bills, 'pago'), incomes.length > 0 && count(incomes, 'recebido')].filter(Boolean).join(', ');
+    : [bills.length > 0 && count(bills, 'paga'), incomes.length > 0 && count(incomes, 'recebida')].filter(Boolean).join(', ');
   return (
     <section>
-      <H2 aside={<Link to="/fixos" className="font-semibold text-foreground">Ver todos</Link>}>Fixos</H2>
+      <H2 aside={<Link to="/fixos" className="font-semibold text-foreground">Ver todas</Link>}>Contas fixas</H2>
       <p className="text-muted-foreground">{text}{!future && openNames.length > 0 && openNames.length <= 4 ? `. ${openNames.length > 1 ? 'Faltam' : 'Falta'} ${missing}` : ''}.</p>
       <div className="mt-3 flex flex-wrap gap-[7px]">
         {[...bills, ...incomes].map((o) => {

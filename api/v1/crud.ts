@@ -313,6 +313,10 @@ async function settings(req: VercelRequest, res: VercelResponse, db: any, wallet
   if (req.method !== 'PATCH') { res.status(405).json({ error: 'method_not_allowed' }); return; }
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (body.defaultYieldBps !== undefined) row.default_yield_bps = body.defaultYieldBps;
+  if (body.saveGoalCents !== undefined) {
+    if (body.saveGoalCents !== null && !(Number.isInteger(body.saveGoalCents) && body.saveGoalCents >= 0)) { res.status(400).json({ error: 'invalid_goal' }); return; }
+    row.save_goal_cents = body.saveGoalCents;
+  }
   const { error } = await db.from('wallet_settings').update(row).eq('wallet_id', walletId);
   if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }
   res.status(200).json({ ok: true });

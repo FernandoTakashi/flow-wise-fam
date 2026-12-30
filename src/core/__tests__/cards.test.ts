@@ -88,6 +88,14 @@ describe('fatura de hoje', () => {
     expect(computeInvoiceView(base({}), 'k', 10, 2026).phase).toBe('paid');
   });
 
+  it('a do mês já paga continua na frente, mesmo com a próxima já devendo', () => {
+    const paid = { ...jan, status: 'paid' as const, bankTotalCents: 9000, bankPaidCents: 9000 };
+    const fev = inv('fev', 1, 2027, { closingDate: '2027-02-03', dueDate: '2027-02-10' });
+    const d = base({ invoices: [dez, paid, fev], transactions: [buy('jan', 9000, 12, 2026), buy('fev', 2000, 1, 2027)] });
+    expect(cardNow(d, 'k')).toMatchObject({ phase: 'paid', refMonth: 12, totalCents: 9000 });
+    expect(computeInvoiceView(d, 'k', 0, 2027)).toMatchObject({ phase: 'open', dueCents: 2000 });
+  });
+
   it('fechada sem pagar vem na frente; passou do vencimento, está vencida', () => {
     const closed = { ...dez, status: 'closed' as const, bankPaidCents: 5000 };
     expect(cardNow(base({ invoices: [closed, jan], today: '2026-12-05' }), 'k')).toMatchObject({ phase: 'closed', dueCents: 10000 });

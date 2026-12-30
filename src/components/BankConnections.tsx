@@ -1,23 +1,28 @@
-// Open Finance (Pluggy Passport, antigo Meu Pluggy) — Ajustes › Integrações.
-// Cada membro cadastra a PRÓPRIA credencial da Pluggy (no plano pessoal cada
-// titular tem a sua aplicação) e conecta os próprios bancos. Cada conta do
-// banco é ligada a uma conta da carteira (ou cria uma nova) e, com a data de
-// corte, os lançamentos daquela conta passam a vir só do banco.
+// Bancos conectados (Pluggy Passport). Cada pessoa usa a PRÓPRIA credencial da Pluggy e
+// conecta os próprios bancos. Cada conta do banco é ligada a uma conta da carteira e, com
+// a data de início, os lançamentos dela passam a vir só do banco.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CircleOff, Plus, RefreshCw } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { apiFetch } from '@/lib/api';
-import { formatBRL } from '@/lib/money';
-import { formatFullDate, todayISO } from '@/lib/dates';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { BANK_NAME, bankKey } from '@/core';
+import { useAccountOption, useAccountTitle } from '@/hooks/use-options';
+import { useLast } from '@/hooks/use-last';
 import { useToast } from '@/hooks/use-toast';
+import { apiFetch } from '@/lib/api';
+import { formatFullDate, relativeDay, spDateISO } from '@/lib/dates';
+import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import { Landmark, RefreshCw, Plus, CreditCard, Wallet as WalletIcon, KeyRound } from 'lucide-react';
+import { ConfirmDialog } from './ConfirmDialog';
+import { Field } from './Field';
+import { Fact, NavRow } from './ListRow';
+import { EmptyState, PageHeader } from './PageHeader';
+import { RowSelect } from './Picker';
+import { Badge, H2 } from './Row';
+import { Sheet } from './Sheet';
+import { firstName } from './bank/names';
+import { Button } from './ui/button';
+import { Checkbox } from './ui/checkbox';
+import { Input } from './ui/input';
 
 interface BankConnection {
   id: string;
@@ -59,31 +64,48 @@ interface ImportSummary {
   fixosLinked?: number; invoicesPaid?: number;
 }
 
-const NONE = '__none__';
-const NEW = '__new__';
+type Post = (payload: Record<string, unknown>, okTitle?: string, reloadFinance?: boolean) => Promise<boolean>;
 
-const STATUS_LABEL: Record<string, { label: string; tone: 'ok' | 'warn' | 'bad' }> = {
-  UPDATED: { label: 'Atualizado', tone: 'ok' },
-  UPDATING: { label: 'Atualizando…', tone: 'warn' },
-  OUTDATED: { label: 'Desatualizado', tone: 'warn' },
-  WAITING_USER_INPUT: { label: 'Aguardando ação', tone: 'warn' },
-  LOGIN_ERROR: { label: 'Autorização expirada', tone: 'bad' },
+const NONE = '';
+const NEW = 'new';
+/** com quantos dias de antecedência avisar que a autorização vai vencer */
+const WARN_DAYS = 30;
+
+/** Só o que pede alguma ação da pessoa; em dia não precisa dizer nada. */
+const PROBLEM: Record<string, string> = {
+  UPDATING: 'O banco está sendo lido agora.',
+  OUTDATED: 'A última leitura não terminou. Tente atualizar.',
+  WAITING_USER_INPUT: 'O banco está esperando uma confirmação sua no Pluggy Passport.',
+  LOGIN_ERROR: 'A autorização venceu. Renove no Pluggy Passport.',
 };
 
-const fmtDateTime = (iso: string) =>
-  new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
-
 const daysUntil = (iso: string) => Math.floor((new Date(iso).getTime() - Date.now()) / 86_400_000);
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+/** "hoje às 21:45", "há 3 dias" */
+const readAt = (iso: string, today: string) => {
+  const day = spDateISO(new Date(iso));
+  return `${relativeDay(day, today)}${day === today ? ` às ${clock(iso)}` : ''}`;
+};
+
+function problemOf(c: BankConnection): string | null {
+  const days = c.consent_expires_at ? daysUntil(c.consent_expires_at) : null;
+  if (c.status && c.status !== 'UPDATED') return PROBLEM[c.status] ?? 'O banco não respondeu direito. Tente atualizar.';
+  if (days != null && days <= WARN_DAYS) return days <= 0 ? PROBLEM.LOGIN_ERROR : `A autorização vence em ${days} ${days === 1 ? 'dia' : 'dias'}. Renove no Pluggy Passport.`;
+  return null;
+}
 
 export function BankConnections() {
-  const { walletId, userId, role, accounts, accountBalanceCents, cardCommittedCents, memberName, reload } = useFinance();
+  const { walletId, userId, role, today, accounts, memberName, reload } = useFinance();
   const { toast } = useToast();
   const isOwner = role === 'owner';
+  const accountTitle = useAccountTitle();
 
   const [state, setState] = useState<BankState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [itemId, setItemId] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [connectionId, setConnectionId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!walletId) return;
@@ -97,7 +119,7 @@ export function BankConnections() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const post = async (payload: Record<string, unknown>, okTitle?: string, reloadFinance = false) => {
+  const post: Post = async (payload, okTitle, reloadFinance = false) => {
     if (!walletId) return false;
     setBusy(true);
     try {
@@ -106,7 +128,7 @@ export function BankConnections() {
       if (okTitle) toast({ title: okTitle });
       return true;
     } catch (e) {
-      toast({ title: 'Erro', description: (e as Error).message, variant: 'destructive' });
+      toast({ title: 'Não deu certo', description: (e as Error).message, variant: 'destructive' });
       return false;
     } finally { setBusy(false); }
   };
@@ -121,327 +143,199 @@ export function BankConnections() {
       setState(r);
       await reload();
       const { created, updated, deleted, errors, fixosLinked = 0, invoicesPaid = 0 } = r.import;
-      const extras = [
-        fixosLinked ? `${fixosLinked} fixo${fixosLinked > 1 ? 's' : ''} ligado${fixosLinked > 1 ? 's' : ''}` : '',
-        invoicesPaid ? `${invoicesPaid} fatura${invoicesPaid > 1 ? 's' : ''} paga${invoicesPaid > 1 ? 's' : ''}` : '',
+      const count = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : '');
+      const news = [
+        count(created, 'lançamento novo', 'lançamentos novos'), count(updated, 'atualizado', 'atualizados'), count(deleted, 'retirado pelo banco', 'retirados pelo banco'),
+        count(fixosLinked, 'conta fixa resolvida', 'contas fixas resolvidas'), count(invoicesPaid, 'fatura paga', 'faturas pagas'),
       ].filter(Boolean).join(', ');
-      toast({
-        title: 'Lançamentos do banco importados',
-        description: `${created} novos, ${updated} atualizados, ${deleted} removidos${extras ? ` · ${extras}` : ''}`
-          + `${errors.length ? ` · ${errors.length} com erro: ${errors[0]}` : ''}`,
-        variant: errors.length ? 'destructive' : undefined,
-      });
+      toast(errors.length > 0
+        ? { title: 'Uma parte não veio', description: errors[0], variant: 'destructive' }
+        : { title: 'Tudo em dia com os bancos', description: news || 'Nada mudou desde a última leitura.' });
     } catch (e) {
-      toast({ title: 'Erro', description: (e as Error).message, variant: 'destructive' });
+      toast({ title: 'Não deu certo', description: (e as Error).message, variant: 'destructive' });
     } finally { setBusy(false); }
   };
 
-  const connect = async () => {
-    if (await post({ action: 'connect', itemId: itemId.trim() }, 'Banco conectado')) setItemId('');
-  };
-
-  const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
-  const canConnect = !!state && (!!state.myCredentials || (isOwner && state.serverConfigured));
+  const picked = useLast(state?.accounts.find((a) => a.id === accountId) ?? null);
+  const link = useLast(state?.connections.find((c) => c.id === connectionId) ?? null);
+  const manages = (c?: BankConnection) => !!c && (isOwner || c.created_by === userId);
+  const accountOf = (ba: BankAccount) => accounts.find((a) => a.id === ba.account_id);
   const hasCutoff = !!state?.accounts.some((a) => a.account_id && a.import_from);
+  const nameOf = (c: BankConnection) => {
+    const own = state!.accounts.filter((a) => a.connection_id === c.id);
+    const key = own.map(accountOf).flatMap((a) => (a ? [bankKey(a)] : [])).find((k) => k !== 'outro');
+    return key ? BANK_NAME[key] : own.find((a) => a.type === 'BANK')?.name ?? own[0]?.name ?? 'Banco';
+  };
+  const reads = (state?.connections ?? []).map((c) => c.last_synced_at).filter((x): x is string => !!x).sort();
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div>
-              <CardTitle>Bancos</CardTitle>
-              <p className="text-[14px] text-muted-foreground">Saldos e lançamentos chegam pelo Pluggy Passport</p>
-            </div>
-          </div>
-          {state && state.connections.length > 0 && (
-            <Button size="sm" variant="outline" disabled={busy}
-              onClick={hasCutoff ? runImport : () => post({ action: 'refresh' }, 'Saldos atualizados')}>
-              <RefreshCw className={cn('mr-1.5 h-3.5 w-3.5', busy && 'animate-spin')} /> {hasCutoff ? 'Importar do banco' : 'Atualizar'}
-            </Button>
-          )}
+    <>
+      <PageHeader title="Bancos conectados" back="/ajustes" />
+      {loadError ? (
+        <div className="space-y-4 rounded-[20px] bg-muted p-5">
+          <p>Não deu para carregar os bancos: {loadError}</p>
+          <Button size="sm" onClick={() => void load()}>Tentar de novo</Button>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {loadError ? (
-          <div className="rounded-[16px] bg-muted p-4">
-            Não deu pra carregar as conexões: {loadError}
-          </div>
-        ) : !state ? (
-          <div className="h-10 animate-pulse rounded-[12px] bg-muted" />
-        ) : (
-          <>
-            {state.connections.map((c) => {
-              const accs = state.accounts.filter((a) => a.connection_id === c.id);
-              const label = accs.find((a) => a.type === 'BANK')?.name ?? accs[0]?.name ?? 'Banco';
-              const st = STATUS_LABEL[c.status ?? ''] ?? { label: c.status ?? '—', tone: 'warn' as const };
-              const days = c.consent_expires_at ? daysUntil(c.consent_expires_at) : null;
-              const canManage = isOwner || c.created_by === userId;
-              return (
-                <div key={c.id} className="space-y-3 rounded-[20px] bg-muted p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate text-[15px] font-semibold">{label}</div>
-                      <div className="text-[14px] text-muted-foreground">
-                        {c.created_by ? `De ${c.created_by === userId ? 'você' : memberName(c.created_by).split(' ')[0]}, ` : ''}
-                        {c.last_synced_at ? `banco sincronizado em ${fmtDateTime(c.last_synced_at)}` : 'ainda não sincronizado'}
-                      </div>
-                    </div>
-                    <Badge variant="outline" className={cn(
-                      'shrink-0',
-                      st.tone === 'ok' && 'bg-good/10 text-good',
-                      st.tone === 'warn' && 'bg-bad/10 text-bad',
-                      st.tone === 'bad' && 'bg-bad/10 text-bad',
-                    )}>{st.label}</Badge>
-                  </div>
+      ) : !state ? <div className="h-40 animate-pulse rounded-[20px] bg-muted" /> : (
+        <>
+          {state.connections.length === 0 ? <EmptyState title="Nenhum banco conectado" hint="Conecte o primeiro e as contas, os cartões e os lançamentos chegam sozinhos." /> : (
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-[15px] text-muted-foreground">O app lê os bancos sozinho.{reads.length > 0 && ` Última vez: ${readAt(reads[reads.length - 1], today)}.`}</p>
+              <Button size="sm" className="shrink-0" disabled={busy} onClick={hasCutoff ? runImport : () => post({ action: 'refresh' }, 'Saldos atualizados')}>
+                <RefreshCw className={cn('mr-2 h-4 w-4', busy && 'animate-spin')} />{busy ? 'Lendo…' : 'Atualizar'}
+              </Button>
+            </div>
+          )}
+          {state.connections.map((c) => {
+            const problem = problemOf(c);
+            return (
+              <section key={c.id}>
+                <H2 aside={c.created_by ? (c.created_by === userId ? 'seu' : `de ${firstName(memberName(c.created_by))}`) : undefined}>{nameOf(c)}</H2>
+                {problem && <p className="mb-1 mt-2 rounded-[16px] bg-bad/10 p-3.5 text-[15px] font-semibold text-bad">{problem}</p>}
+                {state.accounts.filter((a) => a.connection_id === c.id).map((ba) => {
+                  const a = accountOf(ba); const card = ba.type === 'CREDIT'; const key = a && bankKey(a);
+                  return (
+                    <NavRow key={ba.id} onClick={() => setAccountId(ba.id)} label={a ? accountTitle(a.id) : ba.name}
+                      badge={<Badge bank={key && key !== 'outro' ? key : undefined} name={ba.name} card={card} />}
+                      {...rowHint(ba)} value={formatBRL(ba.balance_cents ?? 0)} />
+                  );
+                })}
+                <Button variant="ghost" size="sm" className="-ml-4 mt-1 text-muted-foreground" onClick={() => setConnectionId(c.id)}>Sobre esta conexão</Button>
+              </section>
+            );
+          })}
+          <Button variant={state.connections.length === 0 ? 'default' : 'secondary'} className="mt-8 w-full" onClick={() => setConnecting(true)}><Plus className="mr-2 h-5 w-5" />Conectar um banco</Button>
+        </>
+      )}
 
-                  {c.consent_expires_at && (
-                    <p className={cn('text-[14px]', days != null && days <= 30 ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
-                      Autorização vale até {formatFullDate(c.consent_expires_at.slice(0, 10))}
-                      {days != null && days <= 30 && `: renove no Pluggy Passport (faltam ${Math.max(0, days)} dias)`}
-                    </p>
-                  )}
-
-                  <div className="space-y-2">
-                    {accs.map((ba) => (
-                      <BankAccountRow
-                        key={ba.id}
-                        ba={ba}
-                        canManage={canManage}
-                        busy={busy}
-                        options={activeAccounts.filter((a) => (a.kind === 'card') === (ba.type === 'CREDIT'))}
-                        appCents={ba.account_id
-                          ? (ba.type === 'CREDIT' ? cardCommittedCents(ba.account_id) : accountBalanceCents(ba.account_id))
-                          : null}
-                        onLink={(accountId) => post({ action: 'link', bankAccountId: ba.id, accountId },
-                          accountId === 'new' ? 'Conta criada e ligada ao banco' : undefined, true)}
-                        onAlign={() => post({ action: 'alignBalance', bankAccountId: ba.id }, 'Saldo igualado ao do banco', true)}
-                        onCutoff={(importFrom, deleteManual) => post({ action: 'setCutoff', bankAccountId: ba.id, importFrom, deleteManual },
-                          'Conta passa a vir do banco: toque em "Importar do banco"', true)}
-                      />
-                    ))}
-                  </div>
-
-                  {canManage && (
-                    <ConfirmDialog
-                      trigger={(
-                        <button type="button" disabled={busy}
-                          className="text-[14px] font-semibold text-muted-foreground hover:text-foreground">
-                          Remover conexão
-                        </button>
-                      )}
-                      title="Remover conexão?"
-                      description="Remove o banco só daqui do app (as contas da carteira e os lançamentos já importados ficam). Para revogar o acesso de verdade, faça isso no Pluggy Passport."
-                      confirmLabel="Remover"
-                      onConfirm={async () => { await post({ action: 'disconnect', connectionId: c.id }, 'Conexão removida'); }}
-                    />
-                  )}
-                </div>
-              );
-            })}
-
-            <CredentialsPanel state={state} isOwner={isOwner} busy={busy} post={post} />
-
-            {canConnect && (
-              <div className="space-y-2">
-                <p className="font-semibold">Conectar um banco seu</p>
-                <div className="flex gap-2">
-                  <Input value={itemId} onChange={(e) => setItemId(e.target.value)} placeholder="ID do item (xxxxxxxx-xxxx-…)"
-                    />
-                  <Button className="shrink-0" disabled={busy || !itemId.trim()} onClick={connect}>
-                    <Plus className="mr-1.5 h-4 w-4" /> Conectar
-                  </Button>
-                </div>
-                <p className="text-[14px] text-muted-foreground">
-                  Em <a href="https://passport.pluggy.ai/connections" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">passport.pluggy.ai</a>,
-                  conecte o banco na Carteira. Depois, em{' '}
-                  <a href="https://passport.pluggy.ai/acesso-api" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">Acesso via API</a>,
-                  espere aparecer “Disponível na API” e copie o itemId que fica abaixo do banco.
-                </p>
-              </div>
+      <Sheet open={!!accountId} onClose={() => setAccountId(null)} title={picked ? accountTitle(picked.account_id) || picked.name : ''}>
+        {picked && <AccountDetail key={picked.id} ba={picked} busy={busy} post={post} canManage={manages(state?.connections.find((c) => c.id === picked.connection_id))} />}
+      </Sheet>
+      <Sheet open={!!connectionId} onClose={() => setConnectionId(null)} title={link && state ? nameOf(link) : ''}>
+        {link && (
+          <div>
+            {link.created_by && <Fact label="De quem" value={memberName(link.created_by)} />}
+            <Fact label="Última leitura" value={link.last_synced_at ? readAt(link.last_synced_at, today) : 'ainda não leu'} />
+            {link.consent_expires_at && <Fact label="Autorizado até" value={formatFullDate(link.consent_expires_at.slice(0, 10))} />}
+            {manages(link) && (
+              <ConfirmDialog title="Remover esta conexão?" confirmLabel="Remover" trigger={<Button variant="ghost" disabled={busy} className="mt-5 w-full text-bad">Remover conexão</Button>}
+                description="O app para de ler este banco. As contas e os lançamentos que já vieram continuam aqui. Para cortar o acesso no banco, faça isso também no Pluggy Passport."
+                onConfirm={async () => { if (await post({ action: 'disconnect', connectionId: link.id }, 'Conexão removida')) setConnectionId(null); }} />
             )}
-          </>
+          </div>
         )}
-      </CardContent>
-    </Card>
+      </Sheet>
+      <Sheet open={connecting} onClose={() => setConnecting(false)} title="Conectar um banco">
+        {connecting && state && <Connect state={state} isOwner={isOwner} busy={busy} post={post} onDone={() => setConnecting(false)} />}
+      </Sheet>
+    </>
   );
 }
 
-/** Credencial da Pluggy de quem está vendo (cada pessoa usa a sua). */
-function CredentialsPanel({ state, isOwner, busy, post }: {
-  state: BankState;
-  isOwner: boolean;
-  busy: boolean;
-  post: (payload: Record<string, unknown>, okTitle?: string) => Promise<boolean>;
-}) {
-  const [editing, setEditing] = useState(false);
+function rowHint(ba: BankAccount): { hint: string; warn?: boolean } {
+  if (!ba.account_id) return { hint: 'Não aparece na carteira' };
+  if (!ba.import_from) return { hint: 'Só confere o saldo' };
+  const end = ba.number ? `final ${ba.number}` : '';
+  if (ba.type === 'CREDIT') return { hint: [end, ba.credit_limit_cents != null && `usados de ${formatBRL(ba.credit_limit_cents)}`].filter(Boolean).join(', ') };
+  return { hint: end };
+}
+
+/** A que conta da carteira esta conta do banco corresponde, e se o saldo bate. */
+function AccountDetail({ ba, canManage, busy, post }: { ba: BankAccount; canManage: boolean; busy: boolean; post: Post }) {
+  const { accounts, today, accountBalanceCents } = useFinance();
+  const option = useAccountOption();
+  const card = ba.type === 'CREDIT';
+  const options = useMemo(() => [
+    { value: NONE, label: 'Não mostrar na carteira', icon: <CircleOff className="mx-[7px] h-6 w-6 shrink-0" /> },
+    { value: NEW, label: `Criar ${card ? 'um cartão' : 'uma conta'} para ela`, icon: <Plus className="mx-[7px] h-6 w-6 shrink-0" /> },
+    ...accounts.filter((a) => !a.archived && (a.kind === 'card') === card).map((a) => ({ ...option(a), group: undefined })),
+  ], [accounts, card, option]);
+  const inApp = ba.account_id && !card ? accountBalanceCents(ba.account_id) : null;
+  const differs = inApp != null && ba.balance_cents != null && inApp !== ba.balance_cents;
+  const [since, setSince] = useState(`${today.slice(0, 7)}-01`);
+  const [clean, setClean] = useState(true);
+
+  return (
+    <div>
+      <Fact label={card ? 'Limite usado' : 'Saldo no banco'} value={formatBRL(ba.balance_cents ?? 0)} />
+      {card && ba.credit_limit_cents != null && <Fact label="Limite" value={formatBRL(ba.credit_limit_cents)} />}
+      {inApp != null && <Fact label="Saldo no app" value={differs ? <span className="text-bad">{formatBRL(inApp)}</span> : 'igual'} />}
+      <Fact label="Nome no banco" value={ba.number ? `${ba.name}, final ${ba.number}` : ba.name} />
+      {ba.import_from && <Fact label="Lançamentos desde" value={formatFullDate(ba.import_from)} />}
+      {ba.last_import_at && <Fact label="Lidos" value={readAt(ba.last_import_at, today)} />}
+      <RowSelect label="Na carteira" title="Qual conta da carteira é esta?" value={ba.account_id ?? NONE} disabled={!canManage || busy} options={options}
+        onChange={(v) => void post({ action: 'link', bankAccountId: ba.id, accountId: v === NONE ? null : v }, v === NONE ? 'Saiu da carteira' : 'Conta ligada ao banco', true)} />
+      {canManage && differs && (
+        <div className="mt-5 space-y-3 rounded-[20px] bg-muted p-4">
+          <p>Os saldos diferem em {formatBRL(Math.abs(ba.balance_cents! - inApp!))}. Pode ser um movimento de hoje que o banco ainda não listou.</p>
+          <Button size="sm" disabled={busy} onClick={() => void post({ action: 'alignBalance', bankAccountId: ba.id }, 'Saldo igual ao do banco', true)}>Igualar ao banco</Button>
+        </div>
+      )}
+      {canManage && ba.account_id && !ba.import_from && (
+        <div className="mt-5 space-y-4 rounded-[20px] bg-muted p-4">
+          <p><span className="font-semibold">Trazer os lançamentos do banco.</span> Hoje esta conta só confere o saldo.</p>
+          <Field label="A partir de"><Input type="date" value={since} onChange={(e) => setSince(e.target.value)} className="bg-background" /></Field>
+          <label className="flex items-start gap-3 text-[15px]">
+            <Checkbox checked={clean} onCheckedChange={(v) => setClean(v === true)} className="mt-0.5" />
+            <span>Apagar o que foi lançado à mão nesta conta desde essa data. O banco manda tudo de novo; sem isso, fica em dobro.</span>
+          </label>
+          <Button size="sm" disabled={busy || !since} onClick={() => void post({ action: 'setCutoff', bankAccountId: ba.id, importFrom: since, deleteManual: clean }, 'Pronto. Toque em Atualizar para trazer os lançamentos', true)}>Trazer do banco</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const Out = ({ href, children }: { href: string; children: string }) => (
+  <a href={href} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">{children}</a>
+);
+
+/** Dois passos: a chave da Pluggy de quem está vendo (uma vez só) e o banco. */
+function Connect({ state, isOwner, busy, post, onDone }: { state: BankState; isOwner: boolean; busy: boolean; post: Post; onDone: () => void }) {
+  const usingServer = !state.myCredentials && isOwner && state.serverConfigured;
+  const ready = !!state.myCredentials || usingServer;
+  const [editing, setEditing] = useState(!ready);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
-  const usingServer = !state.myCredentials && isOwner && state.serverConfigured;
+  const [itemId, setItemId] = useState('');
 
-  const save = async () => {
-    if (await post({ action: 'saveCredentials', clientId: clientId.trim(), clientSecret: clientSecret.trim() }, 'Credencial da Pluggy salva')) {
+  const saveKey = async () => {
+    if (await post({ action: 'saveCredentials', clientId: clientId.trim(), clientSecret: clientSecret.trim() }, 'Chave guardada')) {
       setClientId(''); setClientSecret(''); setEditing(false);
     }
   };
 
-  return (
-    <div className="space-y-3 rounded-[20px] bg-muted p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2">
-          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0 text-[14px]">
-            <div className="font-semibold">Sua credencial da Pluggy</div>
-            <div className="text-[14px] text-muted-foreground">
-              {state.myCredentials
-                ? `Cadastrada, Client ID ${state.myCredentials.clientIdHint}`
-                : usingServer
-                  ? 'Usando a credencial configurada no servidor.'
-                  : 'Cada pessoa conecta os próprios bancos com a própria conta do Pluggy Passport.'}
-            </div>
-          </div>
-        </div>
-        {!editing && (
-          <div className="flex shrink-0 gap-3">
-            <button type="button" disabled={busy} onClick={() => setEditing(true)}
-              className="text-[14px] font-semibold underline underline-offset-4">
-              {state.myCredentials ? 'Trocar' : 'Cadastrar'}
-            </button>
-            {state.myCredentials && (
-              <button type="button" disabled={busy} onClick={() => post({ action: 'deleteCredentials' }, 'Credencial removida')}
-                className="text-[14px] font-semibold text-muted-foreground hover:text-foreground">
-                Remover
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {editing && (
-        <div className="space-y-2 pl-6">
-          {!state.credsKeyConfigured && (
-            <p className="text-[14px] text-bad">O servidor ainda não está pronto para guardar credenciais (falta PLUGGY_CREDENTIALS_KEY).</p>
-          )}
-          <Input className="bg-background" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Client ID"
-            autoComplete="off" />
-          <Input className="bg-background" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="Client Secret"
-            type="password" autoComplete="new-password" />
-          <p className="text-[14px] text-muted-foreground">
-            Em passport.pluggy.ai → Acesso via API → Criar acesso. O secret só aparece uma vez lá; aqui fica guardado cifrado.
-          </p>
-          <div className="flex gap-2">
-            <Button size="sm" disabled={busy || !clientId.trim() || !clientSecret.trim() || !state.credsKeyConfigured} onClick={save}>Salvar</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setEditing(false); setClientId(''); setClientSecret(''); }}>Cancelar</Button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function BankAccountRow({ ba, canManage, busy, options, appCents, onLink, onAlign, onCutoff }: {
-  ba: BankAccount;
-  canManage: boolean;
-  busy: boolean;
-  options: { id: string; name: string }[];
-  appCents: number | null;
-  onLink: (accountId: string | null) => void;
-  onAlign: () => void;
-  onCutoff: (importFrom: string, deleteManual: boolean) => void;
-}) {
-  const isCard = ba.type === 'CREDIT';
-  const bankCents = ba.balance_cents ?? 0;
-  const diff = appCents == null ? null : bankCents - appCents;
-  const Icon = isCard ? CreditCard : WalletIcon;
-  const [cutoffOpen, setCutoffOpen] = useState(false);
-  const [cutoff, setCutoff] = useState(`${todayISO().slice(0, 7)}-01`);
-  const [deleteManual, setDeleteManual] = useState(true);
-
-  return (
-    <div className="rounded-[16px] bg-background p-3.5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2">
-          <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <div className="truncate text-[15px] font-medium">
-              {ba.name}{ba.number && <span className="text-muted-foreground">, final {ba.number}</span>}
-            </div>
-            <div className="text-[14px] text-muted-foreground">
-              {isCard
-                ? `Usado ${formatBRL(bankCents)}${ba.credit_limit_cents != null ? ` de ${formatBRL(ba.credit_limit_cents)}` : ''}`
-                : `Saldo no banco ${formatBRL(bankCents)}`}
-            </div>
-          </div>
-        </div>
-        {diff != null && (
-          <Badge variant="outline" className={cn('ml-6 shrink-0 sm:ml-0',
-            Math.abs(diff) < 1 ? 'bg-good/10 text-good' : 'bg-bad/10 text-bad')}>
-            {Math.abs(diff) < 1 ? 'Bate com o app' : `Diferença ${diff > 0 ? '+' : '−'}${formatBRL(Math.abs(diff))}`}
-          </Badge>
-        )}
-      </div>
-
-      {appCents != null && (
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 pl-6 text-[14px] text-muted-foreground">
-          <span>No app: {isCard ? 'comprometido' : 'saldo'} {formatBRL(appCents)}</span>
-          {!isCard && canManage && diff != null && Math.abs(diff) >= 1 && (
-            <button type="button" disabled={busy} onClick={onAlign} className="font-semibold underline underline-offset-4">
-              Igualar ao banco
-            </button>
+  if (editing) {
+    return (
+      <form className="space-y-4 pt-2" onSubmit={(e) => { e.preventDefault(); void saveKey(); }}>
+        <p className="text-muted-foreground">Cada pessoa usa a própria chave do Pluggy Passport. Em <Out href="https://passport.pluggy.ai/acesso-api">Acesso via API</Out>, toque em Criar acesso e copie os dois códigos. O secreto só aparece uma vez lá; aqui ele fica guardado cifrado.</p>
+        {!state.credsKeyConfigured && <p className="text-[15px] text-bad">O servidor ainda não está pronto para guardar a chave (falta PLUGGY_CREDENTIALS_KEY).</p>}
+        <Field label="Client ID"><Input value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
+        <Field label="Client Secret"><Input value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} type="password" autoComplete="new-password" /></Field>
+        <div className="grid gap-2.5">
+          <Button type="submit" disabled={busy || !clientId.trim() || !clientSecret.trim() || !state.credsKeyConfigured}>{busy ? 'Conferindo…' : 'Guardar chave'}</Button>
+          {ready && <Button type="button" variant="ghost" onClick={() => setEditing(false)}>Voltar</Button>}
+          {state.myCredentials && (
+            <ConfirmDialog title="Remover sua chave da Pluggy?" description="O app deixa de ler os bancos que você conectou até você pôr outra." confirmLabel="Remover"
+              onConfirm={async () => { await post({ action: 'deleteCredentials' }, 'Chave removida'); }}
+              trigger={<Button type="button" variant="ghost" className="text-bad" disabled={busy}>Remover a chave</Button>} />
           )}
         </div>
-      )}
-
-      {ba.account_id && (
-        <div className="mt-0.5 pl-6 text-[14px] text-muted-foreground">
-          {ba.import_from
-            ? `Lançamentos vêm do banco desde ${formatFullDate(ba.import_from)}${ba.last_import_at ? `, lidos em ${fmtDateTime(ba.last_import_at)}` : ''}`
-            : (
-              <span>
-                Ainda manual.{' '}
-                {canManage && !cutoffOpen && (
-                  <button type="button" disabled={busy} onClick={() => setCutoffOpen(true)} className="font-semibold underline underline-offset-4">
-                    Passar a vir do banco
-                  </button>
-                )}
-              </span>
-            )}
-        </div>
-      )}
-
-      {cutoffOpen && !ba.import_from && (
-        <div className="mt-2 space-y-2 rounded-[14px] bg-muted p-3 text-[14px]">
-          <label className="flex items-center gap-2">
-            <span className="text-muted-foreground">A partir de</span>
-            <Input type="date" value={cutoff} onChange={(e) => setCutoff(e.target.value)} className="w-[170px] bg-background" />
-          </label>
-          <label className="flex items-start gap-2">
-            <Checkbox checked={deleteManual} onCheckedChange={(v) => setDeleteManual(v === true)} className="mt-0.5" />
-            <span>Apagar o que foi lançado à mão nesta conta a partir dessa data (o banco manda tudo de novo). Sem isso, pode duplicar.</span>
-          </label>
-          <div className="flex gap-2">
-            <Button size="sm" disabled={busy || !cutoff} onClick={() => { onCutoff(cutoff, deleteManual); setCutoffOpen(false); }}>Confirmar</Button>
-            <Button size="sm" variant="ghost" onClick={() => setCutoffOpen(false)}>Cancelar</Button>
-          </div>
-        </div>
-      )}
-
-      <div className="mt-2 pl-6">
-        <Select
-          value={ba.account_id ?? NONE}
-          disabled={!canManage || busy}
-          onValueChange={(v) => onLink(v === NONE ? null : v === NEW ? 'new' : v)}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder={isCard ? 'Ligar a um cartão' : 'Ligar a uma conta'} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>Não ligar</SelectItem>
-            <SelectItem value={NEW}>+ Criar {isCard ? 'cartão' : 'conta'} novo no app</SelectItem>
-            {options.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
+      </form>
+    );
+  }
+  return (
+    <form className="space-y-5 pt-2" onSubmit={async (e) => { e.preventDefault(); if (itemId.trim() && await post({ action: 'connect', itemId: itemId.trim() }, 'Banco conectado', true)) onDone(); }}>
+      <ol className="list-decimal space-y-2 pl-5 text-muted-foreground">
+        <li>Em <Out href="https://passport.pluggy.ai/connections">passport.pluggy.ai</Out>, conecte o banco na Carteira.</li>
+        <li>Em <Out href="https://passport.pluggy.ai/acesso-api">Acesso via API</Out>, espere aparecer “Disponível na API”.</li>
+        <li>Copie o itemId que fica abaixo do banco e cole aqui.</li>
+      </ol>
+      <Field label="itemId"><Input value={itemId} onChange={(e) => setItemId(e.target.value)} autoComplete="off" /></Field>
+      <div className="grid gap-2.5">
+        <Button type="submit" disabled={busy || !itemId.trim()}>{busy ? 'Conectando…' : 'Conectar'}</Button>
+        <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => setEditing(true)}>{state.myCredentials ? `Trocar a chave ${state.myCredentials.clientIdHint}` : 'Usar minha própria chave'}</Button>
       </div>
-    </div>
+    </form>
   );
 }

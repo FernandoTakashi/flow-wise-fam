@@ -37,7 +37,7 @@ export default function Agora() {
     return (
       <div className="text-center">
         <EmptyState title="Conecte seu banco" hint="Contas, cartões e lançamentos aparecem aqui sozinhos." />
-        <Button onClick={() => navigate('/ajustes?tab=integrações')}>Conectar</Button>
+        <Button onClick={() => navigate('/ajustes/bancos')}>Conectar</Button>
       </div>
     );
   }

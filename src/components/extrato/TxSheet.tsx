@@ -9,10 +9,11 @@ import { MONTHS_PT } from '@/lib/dates';
 import { dayTitle } from '@/lib/statement';
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
-import type { BudgetGroup, Transaction } from '@/types';
+import type { Transaction } from '@/types';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Field } from '@/components/Field';
 import { FixoIcon } from '@/components/FixoIcon';
+import { Fact } from '@/components/ListRow';
 import { MoneyInput } from '@/components/MoneyInput';
 import { RowSelect } from '@/components/Picker';
 import { Sheet } from '@/components/Sheet';
@@ -29,12 +30,6 @@ export function TxSheet({ tx, onClose }: { tx: Transaction | null; onClose: () =
     </Sheet>
   );
 }
-
-const Fact = ({ label, value }: { label: string; value: string }) => (
-  <div className="flex min-h-[54px] items-center justify-between gap-4 border-b border-border">
-    <span className="shrink-0 text-muted-foreground">{label}</span><span className="text-right font-semibold">{value}</span>
-  </div>
-);
 
 function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction; onClose: () => void }) {
   const {
@@ -80,11 +75,6 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
             onChange={(v) => void run(() => updateTransaction(t.id, { categoryId: v || null }), 'Categoria trocada')} />
           <RowSelect label={t.kind === 'income' ? 'De quem' : 'Quem gastou'} value={whoOf(accounts)(t)} disabled={disabled} options={who}
             onChange={(v) => void run(() => updateTransaction(t.id, whoPatch(v)), 'Guardado')} />
-          {t.kind === 'expense' && t.categoryId && (
-            <RowSelect label="No orçamento" value={t.budgetGroup ?? ''} disabled={disabled}
-              options={[{ value: '', label: 'Igual à categoria' }, { value: 'necessidade', label: 'Necessidade' }, { value: 'desejo', label: 'Desejo' }]}
-              onChange={(v) => void run(() => updateTransaction(t.id, { budgetGroup: (v || null) as BudgetGroup | null }), 'Guardado')} />
-          )}
         </>
       )}
       {t.installmentOf && t.installmentOf > 1 ? <Fact label="Parcela" value={`${t.installmentNo} de ${t.installmentOf}`} /> : null}
@@ -114,7 +104,7 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
           onChange={(v) => { const [rec, month, year] = v.split('|'); void run(() => linkRecurrenceTx(rec, Number(month), Number(year), t.id), 'Conta fixa resolvida'); }} />
       )}
 
-      {locked && <p className="mt-4 text-[15px] text-muted-foreground">Este mês está fechado. Reabra em Ajustes, Períodos.</p>}
+      {locked && <p className="mt-4 text-[15px] text-muted-foreground">Este mês está fechado. Reabra em Ajustes, Fechar meses.</p>}
       {!fromBank && !locked && (
         <div className="mt-5 grid gap-2.5">
           {editing ? <ManualForm t={t} busy={busy} onSave={async (patch) => { if (await run(() => updateTransaction(t.id, patch), 'Lançamento atualizado')) setEditing(false); }} />

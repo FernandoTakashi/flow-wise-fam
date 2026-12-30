@@ -1,5 +1,5 @@
 // Contas fixas: que valor esperar e qual lançamento do banco pode ser cada uma.
-import { addDaysISO, daysBetween } from '@/lib/dates';
+import { addDaysISO, dayOfMonthISO, daysBetween, isoParts } from '@/lib/dates';
 import { merchantName } from '@/lib/merchant';
 import type { Recurrence, Transaction } from '@/types';
 import { recurrenceOccurrences } from './recurrences';
@@ -38,6 +38,22 @@ export function fixoCandidates(d: FinanceData, occ: OccurrenceView): Transaction
     .filter((t) => t.source === 'import' && t.kind === rec.kind && !t.recurrenceId && cardIds.has(t.accountId) === occ.onCard && t.amountCents > 0 && t.date <= addDaysISO(d.today, WINDOW_DAYS)
       && Math.abs(daysBetween(t.date, dueDateISO)) <= WINDOW_DAYS && (known.has(payee(t)) || gap(t) <= rec.amountCents / 2))
     .sort((a, b) => score(a) - score(b) || gap(a) - gap(b));
+}
+
+/**
+ * A conta acabou: a partir de que mês ela some e até que dia vale. Nunca apaga mês passado
+ * nem mês já pago. `from` = o mês que a pessoa está vendo.
+ */
+export function endOfFixo(
+  d: Pick<FinanceData, 'transactions' | 'today'>, recurrenceId: string, from?: { month: number; year: number },
+): { month: number; year: number; endDate: string } {
+  const { y, m } = isoParts(d.today);
+  const paid = d.transactions
+    .filter((t) => t.recurrenceId === recurrenceId && t.status === 'cleared' && t.amountCents > 0 && t.occMonth && t.occYear)
+    .map((t) => t.occYear! * 12 + t.occMonth!); // occMonth é 1-12: já aponta pro mês seguinte
+  const gone = Math.max(y * 12 + m, from ? from.year * 12 + from.month : 0, ...paid);
+  const [year, month] = [Math.floor(gone / 12), gone % 12];
+  return { month, year, endDate: dayOfMonthISO(year, month - 1, 31) };
 }
 
 export interface FixoQuestion { tx: Transaction; occ: OccurrenceView; month: number; year: number }

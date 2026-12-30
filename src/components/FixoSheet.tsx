@@ -10,6 +10,7 @@ import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { Recurrence } from '@/types';
+import { EndFixo } from './EndFixo';
 import { MoneyInput } from './MoneyInput';
 import { Field } from './Field';
 import { FixoIcon } from './FixoIcon';
@@ -36,7 +37,10 @@ export function FixoSheet({ fixo, onClose }: { fixo: FixoRef | null; onClose: ()
       </header>
     )}>
       <FixoForm key={`${occ.recurrence.id}:${year}-${month}:${occ.status}`} {...shown} onClose={onClose} />
-      <Button asChild variant="ghost" className="mt-2.5 w-full"><Link to={`/fixos?editar=${occ.recurrence.id}`}>Editar conta fixa</Link></Button>
+      <div className="mt-6 border-t border-border pt-2.5">
+        <Button asChild variant="ghost" className="w-full"><Link to={`/fixos?editar=${occ.recurrence.id}`}>Editar conta fixa</Link></Button>
+        <EndFixo rec={occ.recurrence} from={{ month, year }} onDone={onClose} />
+      </div>
     </Sheet>
   );
 }
@@ -150,7 +154,7 @@ function FixoForm({ occ, month, year, onClose }: FixoRef & { onClose: () => void
           <Button variant="ghost" onClick={() => setByHand(true)}>Não está na lista</Button>
         </div>
       )}
-      {locked ? <p className="font-semibold">Este mês está fechado. Reabra em Ajustes, Períodos.</p> : byHand && (
+      {locked ? <p className="font-semibold">Este mês está fechado. Reabra em Ajustes, Fechar meses.</p> : byHand && (
         <>
           <div className="grid grid-cols-2 gap-3">
             <Field label={income ? 'Valor recebido' : 'Valor pago'}><MoneyInput valueCents={amount} onChangeCents={setAmount} /></Field>

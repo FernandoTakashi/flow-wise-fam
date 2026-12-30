@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EndFixo } from '@/components/EndFixo';
 import { Field } from '@/components/Field';
 import { FixoIcon } from '@/components/FixoIcon';
 import { FixoQuestions } from '@/components/FixoQuestions';
@@ -20,7 +21,8 @@ import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import { useAccountOption, useAccountTitle, useCategoryOptions } from '@/hooks/use-options';
 import { FALLBACK_ICON, iconFor, ICONS } from '@/lib/icons';
-import { addDaysISO, dayOfMonthISO, formatDayMonthShort } from '@/lib/dates';
+import { useRun } from '@/hooks/use-run';
+import { addDaysISO, dayOfMonthISO, formatDayMonthShort, isoParts, MONTHS_PT } from '@/lib/dates';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { CategoryKind, Recurrence } from '@/types';
@@ -121,11 +123,42 @@ export default function Recurrences() {
         </section>
       )}
 
+      <Ended />
+
       <FixoSheet fixo={fixo} onClose={() => setFixo(null)} />
       <Sheet open={!!form} onClose={() => setForm(null)} title={form?.rec ? 'Editar conta fixa' : 'Nova conta fixa'}>
         {form && <RecurrenceForm key={form.rec?.id ?? 'nova'} rec={form.rec} close={() => setForm(null)} />}
       </Sheet>
     </div>
+  );
+}
+
+/** Contas que acabaram: ficam guardadas aqui, com volta. */
+function Ended() {
+  const { recurrences, today, updateRecurrence } = useFinance();
+  const [open, setOpen] = useState(false);
+  const { busy, run } = useRun();
+  const { y, m } = isoParts(today);
+  const monthEnd = dayOfMonthISO(y, m, 31);
+  const list = recurrences.filter((r) => r.active && r.endDate && r.endDate <= monthEnd).sort((a, b) => b.endDate!.localeCompare(a.endDate!));
+  if (list.length === 0) return null;
+  return (
+    <section>
+      <H2 aside={<button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="-my-3 h-11 font-semibold text-foreground">{open ? 'Esconder' : `Ver ${list.length}`}</button>}>Encerradas</H2>
+      {open && list.map((r) => {
+        const end = isoParts(r.endDate!);
+        return (
+          <div key={r.id} className="flex items-center gap-[13px] border-b border-border py-[13px]">
+            <FixoIcon rec={r} className="opacity-60" />
+            <p className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{r.description}</span>
+              <span className="block text-[14px] text-muted-foreground">até {MONTHS_PT[end.m].toLowerCase()} de {end.y}</span>
+            </p>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => updateRecurrence(r.id, { endDate: null }), `${r.description} voltou`)}>Voltar a ter</Button>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -262,9 +295,13 @@ function RecurrenceForm({ rec: editing, close }: { rec: Recurrence | null; close
       <div className="grid gap-2.5">
         <Button type="submit" disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</Button>
         {editing && (
-          <ConfirmDialog title={`Excluir ${editing.description}?`} description="Os lançamentos que já existem continuam no extrato." confirmLabel="Excluir"
-            onConfirm={async () => { await deleteRecurrence(editing.id); close(); }}
-            trigger={<Button type="button" variant="ghost" className="text-bad">Excluir</Button>} />
+          <>
+            {!editing.endDate && <EndFixo rec={editing} onDone={close} />}
+            <ConfirmDialog title={`Apagar ${editing.description}?`} confirmLabel="Apagar"
+              description="Só para conta criada por engano: ela some de todos os meses, até dos que já passaram. Os lançamentos continuam no extrato. Não dá pra desfazer."
+              onConfirm={async () => { await deleteRecurrence(editing.id); close(); }}
+              trigger={<Button type="button" variant="ghost" className="text-muted-foreground">Foi engano, apagar</Button>} />
+          </>
         )}
       </div>
     </form>

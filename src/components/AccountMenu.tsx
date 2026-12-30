@@ -1,20 +1,23 @@
 // O que não é do dia a dia: abre pelo botão do canto.
 import { Link } from 'react-router-dom';
-import { ChevronRight, LogOut } from 'lucide-react';
+import { Landmark, LogOut, PiggyBank, Receipt, SlidersHorizontal, Split, Target } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
+import { NavRow } from './ListRow';
 import { Sheet } from './Sheet';
+import { Button } from './ui/button';
 
-const ITEMS = [
-  { to: '/orcamento', label: 'Orçamento' },
-  { to: '/fixos', label: 'Contas fixas' },
-  { to: '/investimentos', label: 'Investimentos' },
-  { to: '/ajustes?tab=integrações', label: 'Bancos conectados' },
-  { to: '/dividir', label: 'Split CaRe' },
-  { to: '/ajustes', label: 'Ajustes' },
+const MONEY = [
+  { to: '/fixos', label: 'Contas fixas', Icon: Receipt },
+  { to: '/orcamento', label: 'Orçamento', Icon: Target },
+  { to: '/investimentos', label: 'Investimentos', Icon: PiggyBank },
 ];
-const ROW = 'flex min-h-[54px] w-full items-center justify-between border-b border-border text-left font-semibold';
+const MORE = [
+  { to: '/ajustes/bancos', label: 'Bancos conectados', Icon: Landmark },
+  { to: '/dividir', label: 'Split CaRe', Icon: Split },
+  { to: '/ajustes', label: 'Ajustes', Icon: SlidersHorizontal },
+];
 
 export function AccountMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { profile, wallets, walletId, setWallet } = useFinance();
@@ -30,14 +33,15 @@ export function AccountMenu({ open, onClose }: { open: boolean; onClose: () => v
           ))}
         </div>
       )}
-      {ITEMS.map((i) => (
-        <Link key={i.label} to={i.to} onClick={onClose} className={ROW}>
-          {i.label}<ChevronRight className="h-5 w-5 text-muted-foreground" />
-        </Link>
-      ))}
-      <button type="button" className={cn(ROW, 'border-0 text-muted-foreground')} onClick={() => { onClose(); void supabase.auth.signOut(); }}>
-        Sair<LogOut className="h-5 w-5" />
-      </button>
+      <div className="mb-3 mt-4 grid grid-cols-[1fr_1.08fr_1.25fr] gap-2">
+        {MONEY.map(({ to, label, Icon }) => (
+          <Link key={to} to={to} onClick={onClose} className="flex h-[104px] flex-col justify-between rounded-[20px] bg-muted px-2.5 py-3.5 text-[14px] font-semibold leading-tight transition-transform active:scale-[.97]">
+            <Icon aria-hidden="true" className="h-6 w-6" />{label}
+          </Link>
+        ))}
+      </div>
+      {MORE.map((i) => <NavRow key={i.to} {...i} onClick={onClose} />)}
+      <Button variant="ghost" className="mt-3 w-full text-muted-foreground" onClick={() => { onClose(); void supabase.auth.signOut(); }}><LogOut className="mr-2 h-5 w-5" />Sair</Button>
     </Sheet>
   );
 }

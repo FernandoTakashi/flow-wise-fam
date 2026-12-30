@@ -4,7 +4,7 @@ export type {
   FinanceData, OccurrenceView, InvoiceRow, InvoiceView, InvoicePhase, MemberSpend, MonthSummary, UUID,
 } from './types';
 export type { EverydaySpend, ProjectionRow } from './projection';
-export type { BudgetSummary, CategoryBudgetRow } from './budget';
+export type { BudgetRow, BudgetSummary } from './budget';
 
 export {
   accountBalance, cardCommitted, spendingAccounts, cards,
@@ -14,7 +14,7 @@ export { computeInvoiceView, cardNow } from './invoices';
 export { attachBanks, bankKey, accountLabel, BANK_NAME } from './banks';
 export type { BankKey } from './banks';
 export { recurrenceOccurrences } from './recurrences';
-export { amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor } from './fixos';
+export { amountSuggestion, endOfFixo, fixoCandidates, fixoQuestions, openFixosFor } from './fixos';
 export type { AmountSuggestion, FixoQuestion } from './fixos';
 export { monthSummary } from './summary';
 export { cashAhead } from './cashAhead';
@@ -30,4 +30,4 @@ export type { WhoOf } from './members';
 export { totalInvestedCents, investmentTitle, investmentRate } from './investments';
 export { isPeriodLocked } from './guards';
 export { spendFilter, spendTx } from './spending';
-export { computeBudget, fixedIncomeCents, investedCents, investMoves } from './budget';
+export { categoryHistory, computeBudget, fixedIncomeCents, investedCents, investMoves } from './budget';

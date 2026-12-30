@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FinanceData } from '@/core';
-import { amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor, recurrenceOccurrences } from '@/core';
+import { amountSuggestion, endOfFixo, fixoCandidates, fixoQuestions, openFixosFor, recurrenceOccurrences } from '@/core';
 import type { Recurrence, Transaction } from '@/types';
 
 const rent = {
@@ -54,5 +54,29 @@ describe('qual lançamento é a conta fixa', () => {
     const zero = { ...paid(12, 0), source: 'app' as const };
     expect(openFixosFor(base([zero, t]), t)[0].month).toBe(11);
     expect(openFixosFor(base([t]), { ...t, kind: 'income' })).toHaveLength(0);
+  });
+});
+
+describe('encerrar a conta fixa', () => {
+  const months = (d: FinanceData, endDate: string) => [10, 11, 12].filter((m) => recurrenceOccurrences({ ...d, recurrences: [{ ...rent, endDate }] }, m - 1, 2026).length > 0);
+
+  it('sem pagar neste mês, some já deste mês; os passados ficam', () => {
+    const d = base([paid(10, 80000), paid(11, 80000)]);
+    const end = endOfFixo(d, 'r');
+    expect(end).toEqual({ month: 11, year: 2026, endDate: '2026-11-30' });
+    expect(months(d, end.endDate)).toEqual([10, 11]);
+  });
+
+  it('já paga neste mês, vale até o fim dele', () => {
+    const d = base([paid(12, 80000)]);
+    expect(endOfFixo(d, 'r')).toEqual({ month: 0, year: 2027, endDate: '2026-12-31' });
+  });
+
+  it('"não teve" não segura o mês; e quem está vendo janeiro encerra em janeiro', () => {
+    const d = base([paid(12, 0)]);
+    expect(endOfFixo(d, 'r').endDate).toBe('2026-11-30');
+    expect(endOfFixo(d, 'r', { month: 0, year: 2027 }).endDate).toBe('2026-12-31');
+    // vendo um mês antigo, não apaga os que vieram depois
+    expect(endOfFixo(d, 'r', { month: 2, year: 2026 }).endDate).toBe('2026-11-30');
   });
 });

@@ -1,4 +1,4 @@
-// Card de conectar o bot do Telegram — usado em Ajustes › Integrações e no
+// Conectar o bot do Telegram — usado em Ajustes › Telegram e no
 // passo de bot do onboarding guiado. Em arquivo próprio (não em Settings.tsx)
 // pra não puxar a página inteira de Ajustes pro bundle de quem só precisa
 // deste cartão (o onboarding carrega no primeiro login, antes de qualquer
@@ -7,8 +7,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/hooks/use-toast';
 import { newId } from '@/lib/utils';
 import { Copy, Send, CheckCircle2 } from 'lucide-react';
@@ -79,69 +78,34 @@ export function TelegramIntegration() {
 
   const deepLink = botUser && token ? `https://t.me/${botUser}?start=${token}` : null;
 
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <div>
-            <CardTitle>Telegram</CardTitle>
-            <p className="text-[14px] text-muted-foreground">Lance gastos por mensagem, sem abrir o app</p>
-          </div>
+  if (!botUser) return <p className="rounded-[20px] bg-muted p-5">O bot ainda não foi ligado a este app (falta VITE_TELEGRAM_BOT_USERNAME).</p>;
+  if (loading) return <div className="h-24 animate-pulse rounded-[20px] bg-muted" />;
+  if (link) {
+    return (
+      <div className="space-y-4">
+        <p className="flex items-center gap-2 font-semibold text-good"><CheckCircle2 className="h-5 w-5 shrink-0" />Conectado a @{botUser}</p>
+        <p className="text-muted-foreground">Os lembretes das contas de {wallet?.name} chegam no seu chat.</p>
+        <ConfirmDialog title="Desconectar o Telegram?" description="Os lembretes param de chegar. Dá para conectar de novo quando quiser." confirmLabel="Desconectar" onConfirm={disconnect}
+          trigger={<Button variant="secondary" className="w-full" disabled={busy}>Desconectar</Button>} />
+      </div>
+    );
+  }
+  if (deepLink) {
+    return (
+      <div className="space-y-4">
+        <p className="text-muted-foreground">Abra o link no celular que tem o Telegram e toque em <strong className="text-foreground">Iniciar</strong>. Ele vale por 10 minutos.</p>
+        <div className="grid gap-2.5">
+          <Button asChild><a href={deepLink} target="_blank" rel="noreferrer"><Send className="mr-2 h-5 w-5" />Abrir o Telegram</a></Button>
+          <Button variant="secondary" onClick={() => { void navigator.clipboard?.writeText(deepLink); toast({ title: 'Link copiado' }); }}><Copy className="mr-2 h-5 w-5" />Copiar o link</Button>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-[14px] text-muted-foreground">
-          Conecte um chat do Telegram a <strong>{wallet?.name}</strong> para lançar gastos por mensagem
-          (“mercado 87,50 nubank”) e receber os lembretes das contas do dia.
-        </p>
-
-        {!botUser && (
-          <div className="rounded-[16px] bg-muted p-4">
-            Falta definir <code>VITE_TELEGRAM_BOT_USERNAME</code> no ambiente do app (o nome do bot, sem @).
-          </div>
-        )}
-
-        {loading ? (
-          <div className="h-10 animate-pulse rounded-[12px] bg-muted" />
-        ) : link ? (
-          <div className="flex items-start justify-between gap-3 rounded-[20px] bg-muted p-4">
-            <div className="flex min-w-0 items-start gap-2.5">
-              <CheckCircle2 className="mt-px h-[19px] w-[19px] shrink-0 text-good" />
-              <div className="min-w-0">
-                <div className="text-[15px] font-semibold text-good">
-                  {botUser ? `Conectado a @${botUser}` : 'Conectado'}
-                </div>
-                <div className="truncate text-[14px] text-muted-foreground">Vinculado à carteira {wallet?.name}</div>
-              </div>
-            </div>
-            <button type="button" disabled={busy} onClick={disconnect}
-              className="shrink-0 text-[14px] font-semibold text-muted-foreground hover:text-foreground">
-              Desconectar
-            </button>
-          </div>
-        ) : deepLink ? (
-          <div className="space-y-2">
-            <p className="font-semibold">Conectar outro chat</p>
-            <div className="flex gap-2">
-              <Input readOnly value={deepLink}
-                className="min-w-0"
-                onFocus={(e) => e.currentTarget.select()} />
-              <Button className="shrink-0"
-                onClick={() => { void navigator.clipboard?.writeText(deepLink); toast({ title: 'Link copiado' }); }}>
-                <Copy className="mr-1.5 h-3.5 w-3.5" /> Copiar
-              </Button>
-            </div>
-            <p className="text-[14px] text-muted-foreground">
-              Abra no celular com o Telegram instalado e toque em <strong>Iniciar</strong>. Expira em 10 min.
-            </p>
-            <p className="text-[14px] text-muted-foreground">Aguardando a confirmação do bot…</p>
-          </div>
-        ) : (
-          <Button disabled={busy || !botUser} onClick={generate}>
-            <Send className="mr-2 h-4 w-4" /> Gerar link de conexão
-          </Button>
-        )}
-      </CardContent>
-    </Card>
+        <p role="status" className="text-[15px] text-muted-foreground">Esperando a confirmação do bot…</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-muted-foreground">Receba os lembretes das contas do dia e lance gastos de {wallet?.name} por mensagem.</p>
+      <Button className="w-full" disabled={busy} onClick={generate}>{busy ? 'Gerando…' : 'Conectar meu Telegram'}</Button>
+    </div>
   );
 }

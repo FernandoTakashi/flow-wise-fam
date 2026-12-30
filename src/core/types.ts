@@ -18,6 +18,8 @@ export interface FinanceData {
   investments: Investment[];
   members: WalletMember[];
   periodLocks: PeriodLock[];
+  /** quanto guardar por mês; vazio = sugestão pela renda */
+  saveGoalCents?: number | null;
   /** data-corrente (America/Sao_Paulo), yyyy-mm-dd */
   today: string;
 }

@@ -44,14 +44,14 @@ export default function Investments() {
       )}
 
       {months.map(({ month, year, moves }) => {
-        const { investedThisMonthCents: saved, poupancaTargetCents: target } = budgetSummary(month, year);
+        const { investedThisMonthCents: saved, saveTargetCents: target } = budgetSummary(month, year);
         return (
           <section key={`${year}-${month}`}>
             <H2 aside={`${saved < 0 ? 'saiu' : 'guardou'} ${formatBRL(Math.abs(saved))}`}>{MONTHS_PT[month]}</H2>
             {target > 0 && saved >= 0 && (
               <div className="mb-1 mt-2">
                 <div className="h-2 overflow-hidden rounded bg-muted"><div className="grow h-full rounded bg-good" style={{ width: `${Math.min(100, (saved / target) * 100)}%` }} /></div>
-                <p className="mt-1.5 text-[14px] text-muted-foreground">Meta de 20% da renda: {formatBRL(target)}</p>
+                <p className="mt-1.5 text-[14px] text-muted-foreground">Meta de {formatBRL(target)} por mês</p>
               </div>
             )}
             <ul>

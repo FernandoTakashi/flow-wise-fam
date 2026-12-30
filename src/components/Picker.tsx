@@ -24,7 +24,8 @@ export function RowSelect({ label, value, options, onChange, disabled, title, gr
         className="flex min-h-[54px] w-full items-center justify-between gap-4 border-b border-border text-left transition-colors active:bg-muted/70 disabled:opacity-60">
         <span className="shrink-0 text-muted-foreground">{label}</span>
         <span className="flex min-w-0 items-center gap-2 font-semibold">
-          {current?.icon && <span className="shrink-0 [&>span]:h-7 [&>span]:w-7 [&>span]:rounded-[8px] [&>svg]:h-5 [&>svg]:w-5">{current.icon}</span>}
+          {/* o desenho encolhe inteiro: logo, moldura e selo do cartão juntos */}
+          {current?.icon && <span className="flex h-7 w-7 shrink-0 items-center justify-center"><span className="flex shrink-0 scale-75">{current.icon}</span></span>}
           <span className="truncate">{current?.label ?? 'Escolher'}</span>
           <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />
         </span>

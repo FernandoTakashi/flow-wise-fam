@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Category, CategoryBudget, Recurrence, Transaction } from '@/types';
 import type { FinanceData } from '@/core';
-import { computeBudget, fixedIncomeCents, investedCents } from '@/core';
+import { categoryHistory, computeBudget, fixedIncomeCents, investedCents } from '@/core';
 
 const cat = (o: Partial<Category>): Category => ({
   id: 'c', walletId: 'w', name: 'Categoria', kind: 'expense', icon: null, color: null,
@@ -65,145 +65,90 @@ describe('investedCents', () => {
 });
 
 describe('computeBudget', () => {
-  it('categoria com recorrência fixa vira necessidade automaticamente, mesmo sem classificação manual', () => {
+  const salary = rec({ id: 'salario', kind: 'income', amountCents: 500000 });
+  const rent = rec({ id: 'aluguel', amountCents: 150000, categoryId: 'casa' });
+
+  it('o que cabe no dia a dia é a renda menos as fixas menos o que guardar', () => {
     const d = base({
-      categories: [cat({ id: 'moradia', budgetGroup: null })],
-      recurrences: [
-        rec({ id: 'salario', kind: 'income', amountCents: 500000 }),
-        rec({ id: 'aluguel', kind: 'expense', amountCents: 150000, categoryId: 'moradia' }),
-      ],
-      categoryBudgets: [budget({ categoryId: 'moradia', amountCents: 150000 })],
+      recurrences: [salary, rent], categories: [cat({ id: 'mercado' })],
+      transactions: [tx({ amountCents: 40000, categoryId: 'mercado' }), tx({ amountCents: 10000 })],
     });
     const b = computeBudget(d, 5, 2026);
-    expect(b.categories[0].group).toBe('necessidade');
-    expect(b.categories[0].fixed).toBe(true);
-    expect(b.necessidadeBudgetCents).toBe(150000);
-    expect(b.unclassifiedCount).toBe(0);
+    expect(b).toMatchObject({ incomeCents: 500000, billsCents: 150000, saveTargetCents: 100000, roomCents: 250000, everydayCents: 50000, leftCents: 200000 });
+    // gasto sem categoria também conta, sem ninguém precisar classificar
+    expect(b.rows.map((r) => [r.categoryId, r.spentCents])).toEqual([['mercado', 40000], [null, 10000]]);
   });
 
-  it('categoria sem recorrência e sem grupo manual conta como não classificada', () => {
-    const d = base({ categories: [cat({ id: 'combustivel', budgetGroup: null })] });
-    const b = computeBudget(d, 5, 2026);
-    expect(b.categories[0].group).toBeNull();
-    expect(b.unclassifiedCount).toBe(1);
-  });
-
-  it('desejo = renda fixa − necessidade − poupança(20%), caso normal', () => {
+  it('fixa paga usa o valor real e não conta de novo no dia a dia', () => {
     const d = base({
-      categories: [cat({ id: 'lazer', budgetGroup: 'desejo' })],
-      recurrences: [
-        rec({ id: 'salario', kind: 'income', amountCents: 500000 }),
-        rec({ id: 'aluguel', kind: 'expense', amountCents: 150000, categoryId: 'moradia' }),
-      ],
-      categoryBudgets: [budget({ categoryId: 'lazer', amountCents: 50000 })],
-    });
-    const b = computeBudget(d, 5, 2026);
-    // renda 500000, necessidade 0 (categoria "moradia" nem existe na lista de categorias aqui — só a recorrência)
-    expect(b.poupancaTargetCents).toBe(100000); // 20% de 500000
-    expect(b.desejoTargetCents).toBe(400000); // 500000 - 0 - 100000
-    expect(b.desejoSqueezed).toBe(false);
-  });
-
-  it('necessidade estourando 50% aperta/zera o desejo, sem mexer na meta de poupança', () => {
-    const d = base({
-      categories: [cat({ id: 'moradia', budgetGroup: null }), cat({ id: 'lazer', budgetGroup: 'desejo' })],
-      recurrences: [
-        rec({ id: 'salario', kind: 'income', amountCents: 500000 }),
-        rec({ id: 'aluguel', kind: 'expense', amountCents: 350000, categoryId: 'moradia' }), // 70% da renda
-      ],
-      categoryBudgets: [budget({ categoryId: 'moradia', amountCents: 350000 }), budget({ categoryId: 'lazer', amountCents: 50000 })],
-    });
-    const b = computeBudget(d, 5, 2026);
-    // 500000 - 350000 (necessidade) - 100000 (poupança 20%) = 50000 ainda sobra pro desejo
-    expect(b.poupancaTargetCents).toBe(100000);
-    expect(b.desejoTargetCents).toBe(50000);
-    expect(b.desejoSqueezed).toBe(false);
-
-    // agora necessidade ainda maior: nem sobra pro desejo
-    const d2 = base({
-      ...d,
-      categoryBudgets: [budget({ categoryId: 'moradia', amountCents: 420000 }), budget({ categoryId: 'lazer', amountCents: 50000 })],
-    });
-    const b2 = computeBudget(d2, 5, 2026);
-    expect(b2.desejoTargetCents).toBe(0);
-    expect(b2.desejoSqueezed).toBe(true);
-    expect(b2.poupancaTargetCents).toBe(100000); // meta de poupança intacta
-  });
-
-  it('gasto do mês soma só transações com ref_month/ref_year batendo', () => {
-    const d = base({
-      categories: [cat({ id: 'mercado', budgetGroup: 'necessidade' })],
+      recurrences: [salary, rent], categories: [cat({ id: 'casa' })],
       transactions: [
-        tx({ categoryId: 'mercado', amountCents: 40000, refMonth: 6, refYear: 2026 }),
-        tx({ categoryId: 'mercado', amountCents: 99999, refMonth: 5, refYear: 2026 }),
+        tx({ amountCents: 160000, categoryId: 'casa', recurrenceId: 'aluguel', occMonth: 6, occYear: 2026 }),
+        tx({ amountCents: 20000, categoryId: 'casa' }),
       ],
     });
     const b = computeBudget(d, 5, 2026);
-    expect(b.categories[0].spentCents).toBe(40000);
-    expect(b.necessidadeSpentCents).toBe(40000);
+    expect(b).toMatchObject({ billsCents: 160000, everydayCents: 20000 });
+    expect(b.rows[0]).toMatchObject({ spentCents: 180000, fixedCents: 160000 });
   });
 
-  it('orçamento salvo sobrepõe a sugestão da média; sem orçamento salvo, usa a sugestão', () => {
+  it('entrada além da renda fixa aumenta o que cabe, mas não a meta de guardar', () => {
+    const d = base({ recurrences: [salary], transactions: [tx({ kind: 'income', amountCents: 80000 })] });
+    expect(computeBudget(d, 5, 2026)).toMatchObject({ incomeCents: 580000, saveTargetCents: 100000, roomCents: 480000 });
+  });
+
+  it('a meta escolhida vale no lugar da sugestão, inclusive zero', () => {
+    const d = base({ recurrences: [salary] });
+    expect(computeBudget({ ...d, saveGoalCents: 30000 }, 5, 2026)).toMatchObject({ saveTargetCents: 30000, suggestedSaveCents: 100000 });
+    expect(computeBudget({ ...d, saveGoalCents: 0 }, 5, 2026).roomCents).toBe(500000);
+  });
+
+  it('fixas maiores que a renda: não cabe nada, e o quanto faltou aparece', () => {
+    const b = computeBudget(base({ recurrences: [salary, { ...rent, amountCents: 450000 }] }), 5, 2026);
+    expect(b).toMatchObject({ roomCents: 0, leftCents: -50000 });
+  });
+
+  it('o normal é a média dos últimos três meses e ignora mês sem dado nenhum', () => {
     const d = base({
-      categories: [cat({ id: 'combustivel', budgetGroup: 'necessidade' })],
+      categories: [cat({ id: 'mercado' }), cat({ id: 'lazer' })],
       transactions: [
-        tx({ categoryId: 'combustivel', amountCents: 20000, refMonth: 5, refYear: 2026 }),
-        tx({ categoryId: 'combustivel', amountCents: 30000, refMonth: 4, refYear: 2026 }),
+        tx({ categoryId: 'mercado', amountCents: 30000, refMonth: 5 }), tx({ categoryId: 'mercado', amountCents: 50000, refMonth: 4 }),
+        tx({ categoryId: 'mercado', amountCents: 43000 }), tx({ categoryId: 'lazer', amountCents: 20000 }),
       ],
     });
-    // junho — soma abr+mai+mar (mar sem lançamento) / 3, não só a média dos meses com lançamento
-    const b = computeBudget(d, 5, 2026);
-    expect(b.categories[0].suggestedCents).toBe(16667); // (20000+30000+0)/3
-    expect(b.categories[0].budgetCents).toBe(16667); // sem budget salvo, cai na sugestão
-
-    const d2 = base({ ...d, categoryBudgets: [budget({ categoryId: 'combustivel', amountCents: 35000 })] });
-    const b2 = computeBudget(d2, 5, 2026);
-    expect(b2.categories[0].budgetCents).toBe(35000);
+    const [mercado, lazer] = computeBudget(d, 5, 2026).rows;
+    // passou só R$ 30 do normal: não é notícia
+    expect(mercado).toMatchObject({ normalCents: 40000, overCents: 0 });
+    expect(lazer).toMatchObject({ normalCents: 0, overCents: 20000 });
   });
 
-  it('gasto esporádico (1 mês em 3) não vira sugestão do valor cheio — divide sempre por 3', () => {
+  it('com limite, vale o limite: qualquer valor acima conta, e sem gasto a categoria aparece', () => {
     const d = base({
-      categories: [cat({ id: 'seguro', budgetGroup: 'necessidade' })],
-      transactions: [
-        // seguro anual pago uma única vez nos últimos 3 meses
-        tx({ categoryId: 'seguro', amountCents: 300000, refMonth: 4, refYear: 2026 }),
-      ],
+      categories: [cat({ id: 'mercado' }), cat({ id: 'lazer' })], categoryBudgets: [budget({ categoryId: 'mercado', amountCents: 40000 }), budget({ categoryId: 'lazer', amountCents: 9000 })],
+      transactions: [tx({ categoryId: 'mercado', amountCents: 41000 })],
     });
-    const b = computeBudget(d, 5, 2026); // junho
-    expect(b.categories[0].suggestedCents).toBe(100000); // 300000 / 3, não 300000 cheio
+    expect(computeBudget(d, 5, 2026).rows).toMatchObject([{ limitCents: 40000, overCents: 1000 }, { categoryId: 'lazer', spentCents: 0, limitCents: 9000 }]);
   });
 
-  it('lançamento com budgetGroup sobrescreve o padrão da categoria só pra ele', () => {
+  it('estorno do cartão devolve o gasto, e o que a fatura cobra sem detalhar entra no dia a dia', () => {
+    const card = { id: 'k', walletId: 'w', name: 'Cartão', kind: 'card' as const, openingBalanceCents: 0, closingDay: 29, dueDay: 6, archived: false };
     const d = base({
-      categories: [cat({ id: 'transporte', budgetGroup: 'necessidade' })],
+      accounts: [card], categories: [cat({ id: 'compras' })],
+      invoices: [{ id: 'i', walletId: 'w', accountId: 'k', refMonth: 6, refYear: 2026, closingDate: '2026-06-29', dueDate: '2026-07-06', status: 'closed', bankTotalCents: 90000 }],
       transactions: [
-        // corrida pro trabalho: segue o padrão da categoria (necessidade)
-        tx({ categoryId: 'transporte', amountCents: 3000, refMonth: 6, refYear: 2026 }),
-        // corrida de balada: marcada como desejo, mesmo a categoria sendo necessidade
-        tx({ categoryId: 'transporte', amountCents: 5000, refMonth: 6, refYear: 2026, budgetGroup: 'desejo' }),
-      ],
-    });
-    const b = computeBudget(d, 5, 2026);
-    // o total da categoria continua somando tudo...
-    expect(b.categories[0].spentCents).toBe(8000);
-    // ...mas o gasto por grupo respeita a exceção
-    expect(b.necessidadeSpentCents).toBe(3000);
-    expect(b.desejoSpentCents).toBe(5000);
-  });
-
-  it('categoria fixa usa o valor da recorrência como sugestão, não a média do histórico real', () => {
-    const d = base({
-      categories: [cat({ id: 'internet', budgetGroup: null })],
-      recurrences: [
-        rec({ id: 'net', kind: 'expense', amountCents: 12000, categoryId: 'internet' }),
-      ],
-      transactions: [
-        // pagamento com multa/atraso num mês do histórico — não deve distorcer a sugestão
-        tx({ categoryId: 'internet', amountCents: 25000, refMonth: 5, refYear: 2026 }),
+        tx({ accountId: 'k', cardInvoiceId: 'i', categoryId: 'compras', amountCents: 70000, source: 'import' }),
+        tx({ accountId: 'k', cardInvoiceId: 'i', categoryId: 'compras', amountCents: 10000, kind: 'income', source: 'import' }),
       ],
     });
     const b = computeBudget(d, 5, 2026);
-    expect(b.categories[0].fixed).toBe(true);
-    expect(b.categories[0].suggestedCents).toBe(12000); // valor contratado, não a média com a multa
+    expect(b.rows[0].spentCents).toBe(60000);
+    expect(b).toMatchObject({ undetailedCents: 30000, everydayCents: 90000, incomeCents: 0 });
+  });
+});
+
+describe('categoryHistory', () => {
+  it('traz os últimos meses em ordem, terminando no pedido, e vira o ano', () => {
+    const d = base({ transactions: [tx({ categoryId: 'c', amountCents: 500, refMonth: 12, refYear: 2025 }), tx({ categoryId: 'c', amountCents: 900, refMonth: 2 })] });
+    expect(categoryHistory(d, 'c', 1, 2026, 3)).toEqual([{ month: 11, year: 2025, cents: 500 }, { month: 0, year: 2026, cents: 0 }, { month: 1, year: 2026, cents: 900 }]);
   });
 });

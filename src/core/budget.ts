@@ -1,63 +1,68 @@
-// Orçamento 50/30/20 adaptado à realidade da carteira:
-//  - Necessidade = o que realmente é (fixos + variáveis essenciais) — não
-//    limitado a 50%, porque fixo é fixo.
-//  - Poupança = meta protegida de 20% da renda FIXA. Nunca encolhe.
-//  - Desejo = o que sobra depois de cobrir Necessidade e proteger a
-//    Poupança. É a variável de ajuste: aperta (ou zera) quando Necessidade
-//    passa de 50%, em vez de tirar da meta de Poupança.
+// Orçamento sem classificar nada: o que entrou, menos as contas fixas, menos o que é pra
+// guardar, é o que cabe no dia a dia. Cada categoria se compara com o próprio normal; o
+// limite só existe se a pessoa quiser pôr um.
+import { computeInvoiceView } from './invoices';
 import { recurrenceOccurrences } from './recurrences';
-import { spendTx } from './spending';
+import { incomeFilter, spendTx } from './spending';
 import type { Transaction } from '@/types';
 import type { FinanceData, UUID } from './types';
 
-const AVG_MONTHS = 3;
-const POUPANCA_BPS = 2000; // 20%
+const NORMAL_MONTHS = 3;
+/** sem escolha, a meta de guardar é esta parte da renda fixa */
+export const SAVE_SHARE = 0.2;
+/** passar do normal por menos que isso não é notícia */
+const OVER_MIN_CENTS = 5000;
+const OVER_MIN_SHARE = 0.1;
 
-export type EffectiveBudgetGroup = 'necessidade' | 'desejo' | null;
-
-export interface CategoryBudgetRow {
-  categoryId: UUID;
+export interface BudgetRow {
+  /** null = gasto sem categoria */
+  categoryId: UUID | null;
   name: string;
-  group: EffectiveBudgetGroup;
-  /** tem recorrência fixa de saída ativa vinculada — grupo forçado p/ necessidade */
-  fixed: boolean;
-  /** valor destinado: o que o usuário salvou, ou a sugestão se nunca ajustou */
-  budgetCents: number;
-  /** média do gasto real nos últimos 3 meses — só uma sugestão de partida */
-  suggestedCents: number;
-  /** lançado nessa categoria no mês corrente (ref_month/ref_year) */
   spentCents: number;
+  /** quanto do gasto é conta fixa */
+  fixedCents: number;
+  /** só quando a pessoa pôs um limite */
+  limitCents: number | null;
+  /** média dos últimos meses com movimento; null = ainda não há mês anterior */
+  normalCents: number | null;
+  /** quanto passou do limite ou, sem limite, do normal (0 = não passou) */
+  overCents: number;
 }
 
 export interface BudgetSummary {
+  /** entradas fixas do mês mais o que entrou além delas */
+  incomeCents: number;
   fixedIncomeCents: number;
-  necessidadeBudgetCents: number;
-  necessidadeSpentCents: number;
-  desejoBudgetCents: number;
-  desejoSpentCents: number;
-  /** quanto sobraria pro Desejo depois de Necessidade + meta de Poupança (nunca negativo) */
-  desejoTargetCents: number;
-  /** true quando Necessidade + Poupança(20%) já passa da renda fixa — Desejo foi zerado/apertado */
-  desejoSqueezed: boolean;
-  poupancaTargetCents: number;
+  billsCents: number;
+  saveTargetCents: number;
+  suggestedSaveCents: number;
+  /** o que cabe no dia a dia (nunca negativo) */
+  roomCents: number;
+  /** gasto do mês fora das contas fixas */
+  everydayCents: number;
+  /** parte do dia a dia que está na fatura sem o banco dizer o que é */
+  undetailedCents: number;
+  /** negativo = passou */
+  leftCents: number;
   /** aplicado menos resgatado no mês, pelo extrato (negativo = saiu mais do que entrou) */
   investedThisMonthCents: number;
-  /** categorias de despesa sem grupo definido e sem recorrência (precisam de classificação manual) */
-  unclassifiedCount: number;
-  categories: CategoryBudgetRow[];
+  rows: BudgetRow[];
 }
 
-/** Soma das recorrências de entrada ativas no mês — a renda fixa, sem média de variável. */
+const inMonth = (month: number, year: number) => (t: Transaction): boolean => t.refMonth === month + 1 && t.refYear === year;
+const sum = (list: Transaction[]): number => list.reduce((s, t) => s + t.amountCents, 0);
+
+/** Soma das entradas fixas do mês: o que veio ou, se ainda não veio, o previsto. */
 export function fixedIncomeCents(d: FinanceData, month: number, year: number): number {
   return recurrenceOccurrences(d, month, year)
     .filter((o) => o.recurrence.kind === 'income')
-    .reduce((s, o) => s + o.estimatedCents, 0);
+    .reduce((s, o) => s + o.amountCents, 0);
 }
 
 /** Aplicações e resgates do mês no extrato dos bancos, do mais recente pro mais antigo. */
 export function investMoves(d: Pick<FinanceData, 'transactions'>, month: number, year: number): Transaction[] {
   return d.transactions
-    .filter((t) => t.investMove && t.status === 'cleared' && t.refMonth === month + 1 && t.refYear === year)
+    .filter((t) => t.investMove && t.status === 'cleared' && inMonth(month, year)(t))
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
@@ -66,94 +71,65 @@ export function investedCents(d: FinanceData, month: number, year: number): numb
   return investMoves(d, month, year).reduce((s, t) => s + (t.transferCredit ? -t.amountCents : t.amountCents), 0);
 }
 
-/** Soma das recorrências de saída ativas vinculadas à categoria — o valor contratado, não uma média de histórico. */
-function fixedCategoryCents(d: FinanceData, categoryId: UUID, month: number, year: number): number {
-  return recurrenceOccurrences(d, month, year)
-    .filter((o) => o.recurrence.kind === 'expense' && o.recurrence.categoryId === categoryId)
-    .reduce((s, o) => s + o.estimatedCents, 0);
-}
-
-function hasActiveExpenseRecurrence(d: FinanceData, categoryId: UUID, month: number, year: number): boolean {
-  return recurrenceOccurrences(d, month, year)
-    .some((o) => o.recurrence.kind === 'expense' && o.recurrence.categoryId === categoryId);
-}
-
-/**
- * Média dos últimos 3 meses pra categorias sem recorrência. Divide sempre por
- * AVG_MONTHS (não só pelos meses com lançamento) — um gasto esporádico/anual
- * (ex.: seguro, IPVA) vira uma provisão mensal realista, em vez do valor
- * cheio do único mês em que aconteceu.
- */
-function avgSpentCents(spend: Transaction[], categoryId: UUID, month: number, year: number): number {
-  let sum = 0;
-  for (let k = 1; k <= AVG_MONTHS; k += 1) {
-    const dt = new Date(year, month - k, 1);
-    sum += spend
-      .filter((t) => t.categoryId === categoryId
-        && t.refMonth === dt.getMonth() + 1 && t.refYear === dt.getFullYear())
-      .reduce((s, t) => s + t.amountCents, 0);
-  }
-  return Math.max(0, Math.round(sum / AVG_MONTHS));
-}
-
-function spentThisMonth(spend: Transaction[], categoryId: UUID, month: number, year: number): number {
-  return spend
-    .filter((t) => t.categoryId === categoryId && t.refMonth === month + 1 && t.refYear === year)
-    .reduce((s, t) => s + t.amountCents, 0);
+/** Gasto de uma categoria em cada um dos últimos `count` meses, terminando no pedido. */
+export function categoryHistory(
+  d: Pick<FinanceData, 'transactions' | 'accounts'>, categoryId: UUID | null, month: number, year: number, count: number,
+): { month: number; year: number; cents: number }[] {
+  const spend = spendTx(d.transactions, d.accounts).filter((t) => (t.categoryId ?? null) === categoryId);
+  return Array.from({ length: count }, (_, i) => {
+    const dt = new Date(year, month - count + 1 + i, 1);
+    const at = { month: dt.getMonth(), year: dt.getFullYear() };
+    return { ...at, cents: Math.max(0, sum(spend.filter(inMonth(at.month, at.year)))) };
+  });
 }
 
 export function computeBudget(d: FinanceData, month: number, year: number): BudgetSummary {
-  const income = fixedIncomeCents(d, month, year);
-  const poupancaTargetCents = Math.round(income * (POUPANCA_BPS / 10000));
-  const invested = investedCents(d, month, year);
+  const now = inMonth(month, year);
   const spend = spendTx(d.transactions, d.accounts);
+  const spent = spend.filter(now);
 
-  const expenseCategories = d.categories.filter((c) => c.kind === 'expense' && !c.archived);
-  const budgetByCategory = new Map(d.categoryBudgets.map((b) => [b.categoryId, b.amountCents]));
+  const fixedIncome = fixedIncomeCents(d, month, year);
+  const income = fixedIncome + sum(d.transactions.filter((t) => now(t) && !t.recurrenceId && incomeFilter(d.accounts)(t)));
+  const bills = recurrenceOccurrences(d, month, year).filter((o) => o.recurrence.kind === 'expense').reduce((s, o) => s + o.amountCents, 0);
+  const suggestedSave = Math.round(fixedIncome * SAVE_SHARE);
+  const saveTarget = d.saveGoalCents ?? suggestedSave;
 
-  let unclassifiedCount = 0;
-  const categoryGroup = new Map<UUID, EffectiveBudgetGroup>();
-  const categories: CategoryBudgetRow[] = expenseCategories.map((c) => {
-    const fixed = hasActiveExpenseRecurrence(d, c.id, month, year);
-    const group: EffectiveBudgetGroup = fixed ? 'necessidade' : (c.budgetGroup ?? null);
-    categoryGroup.set(c.id, group);
-    if (!fixed && group == null) unclassifiedCount += 1;
-    const suggestedCents = fixed ? fixedCategoryCents(d, c.id, month, year) : avgSpentCents(spend, c.id, month, year);
-    const budgetCents = budgetByCategory.get(c.id) ?? suggestedCents;
+  // a fatura vale o que o banco cobra: as parcelas que ele não detalhou também saem do bolso
+  const undetailed = d.accounts.filter((a) => a.kind === 'card' && !a.archived).reduce((s, card) => {
+    const view = computeInvoiceView(d, card.id, month, year);
+    return s + Math.max(0, view.totalCents - view.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0));
+  }, 0);
+  const everyday = sum(spent.filter((t) => !t.recurrenceId)) + undetailed;
+
+  // meses sem nenhum gasto (antes de conectar o banco) não puxam o normal pra baixo
+  const past = Array.from({ length: NORMAL_MONTHS }, (_, i) => new Date(year, month - 1 - i, 1))
+    .map((dt) => spend.filter(inMonth(dt.getMonth(), dt.getFullYear()))).filter((list) => list.length > 0);
+  const limits = new Map(d.categoryBudgets.map((b) => [b.categoryId, b.amountCents]));
+  const row = (categoryId: UUID | null, name: string): BudgetRow => {
+    const of = (list: Transaction[]) => list.filter((t) => (t.categoryId ?? null) === categoryId);
+    const mine = of(spent);
+    const spentCents = Math.max(0, sum(mine));
+    const limitCents = (categoryId && limits.get(categoryId)) || null;
+    const normalCents = past.length > 0 ? Math.max(0, Math.round(past.reduce((s, list) => s + sum(of(list)), 0) / past.length)) : null;
+    const extra = limitCents != null ? spentCents - limitCents : normalCents != null ? spentCents - normalCents : 0;
+    const news = limitCents != null || extra >= Math.max(OVER_MIN_CENTS, (normalCents ?? 0) * OVER_MIN_SHARE);
     return {
-      categoryId: c.id, name: c.name, group, fixed, budgetCents, suggestedCents,
-      spentCents: spentThisMonth(spend, c.id, month, year),
+      categoryId, name, spentCents, limitCents, normalCents,
+      fixedCents: Math.min(spentCents, Math.max(0, sum(mine.filter((t) => t.recurrenceId)))),
+      overCents: news ? Math.max(0, extra) : 0,
     };
-  });
+  };
+  const used = new Set(spent.map((t) => t.categoryId ?? null));
+  const rows = [
+    ...d.categories.filter((c) => c.kind === 'expense' && (used.has(c.id) || (!c.archived && limits.get(c.id)))).map((c) => row(c.id, c.name)),
+    ...(used.has(null) ? [row(null, 'Sem categoria')] : []),
+  ].filter((r) => r.spentCents > 0 || r.limitCents != null).sort((a, b) => b.spentCents - a.spentCents);
 
-  const necessidadeBudgetCents = categories.filter((c) => c.group === 'necessidade').reduce((s, c) => s + c.budgetCents, 0);
-  const desejoBudgetCents = categories.filter((c) => c.group === 'desejo').reduce((s, c) => s + c.budgetCents, 0);
-
-  // gasto real por grupo: respeita a exceção por lançamento (transaction.budgetGroup) —
-  // o mesmo "Transporte" pode contar como necessidade numa corrida e desejo noutra.
-  // Sem override, cai no padrão da categoria.
-  let necessidadeSpentCents = 0;
-  let desejoSpentCents = 0;
-  for (const t of spend) {
-    if (!t.categoryId || t.refMonth !== month + 1 || t.refYear !== year) continue;
-    const effectiveGroup = t.budgetGroup ?? categoryGroup.get(t.categoryId) ?? null;
-    if (effectiveGroup === 'necessidade') necessidadeSpentCents += t.amountCents;
-    else if (effectiveGroup === 'desejo') desejoSpentCents += t.amountCents;
-  }
-
-  const desejoRaw = income - necessidadeBudgetCents - poupancaTargetCents;
-
+  const room = Math.max(0, income - bills - saveTarget);
   return {
-    fixedIncomeCents: income,
-    necessidadeBudgetCents,
-    necessidadeSpentCents,
-    desejoBudgetCents,
-    desejoSpentCents,
-    desejoTargetCents: Math.max(0, desejoRaw),
-    desejoSqueezed: desejoRaw < 0,
-    poupancaTargetCents,
-    investedThisMonthCents: invested,
-    unclassifiedCount,
-    categories,
+    incomeCents: income, fixedIncomeCents: fixedIncome, billsCents: bills,
+    saveTargetCents: saveTarget, suggestedSaveCents: suggestedSave,
+    roomCents: room, everydayCents: everyday, undetailedCents: undetailed, leftCents: income - bills - saveTarget - everyday,
+    investedThisMonthCents: investedCents(d, month, year), rows,
   };
 }

@@ -136,7 +136,7 @@ const App = () => {
                   <Route path="/cartoes" element={<Cards />} />
                   <Route path="/investimentos" element={<Investments />} />
                   <Route path="/orcamento" element={<Budget />} />
-                  <Route path="/ajustes" element={<Settings />} />
+                  <Route path="/ajustes/:assunto?" element={<Settings />} />
                   {Object.entries(MOVED).map(([from, to]) => <Route key={from} path={from} element={<Navigate to={to} replace />} />)}
                   <Route path="*" element={<NotFound />} />
                 </Routes>

@@ -175,17 +175,16 @@ export function computeInvoiceView(d: FinanceData, cardId: string, month: number
 }
 
 /**
- * O que mostrar de um cartão hoje: a fatura do mês atual. A de um mês anterior só fica na
- * frente enquanto ainda tiver o que pagar nela; paga a atual, vem a próxima que já deve algo.
+ * O que mostrar de um cartão hoje: a fatura do mês atual, mesmo já paga e com a próxima já
+ * recebendo compras. A de um mês anterior só fica na frente enquanto tiver o que pagar nela.
  */
 export function cardNow(d: FinanceData, cardId: string): InvoiceView {
   const { y, m } = isoParts(d.today);
-  const [old, last, current, next] = [-2, -1, 0, 1].map((o) => {
+  const [old, last, current] = [-2, -1, 0].map((o) => {
     const dt = new Date(y, m + o, 1);
     return computeInvoiceView(d, cardId, dt.getMonth(), dt.getFullYear());
   });
-  return [old, last].find((v) => v.phase !== 'paid' && v.dueCents + v.projectedCents - v.postedCents > 0)
-    ?? (current.phase === 'paid' && next.phase === 'open' && next.dueCents > 0 ? next : current);
+  return [old, last].find((v) => v.phase !== 'paid' && v.dueCents + v.projectedCents - v.postedCents > 0) ?? current;
 }
 
 /** Estorno/crédito no cartão vindo do banco (Open Finance) — abate o total da fatura. */

@@ -5,11 +5,13 @@ import { useFinance } from '@/contexts/FinanceContext';
 import { MONTHS_PT } from '@/lib/dates';
 
 /** Topo das telas que abrem pelo botão do canto. `month` mostra a troca de mês. */
-export function PageHeader({ title, subtitle, action, month }: {
+export function PageHeader({ title, subtitle, action, month, back: home = '/' }: {
   title: string; subtitle?: string; action?: ReactNode; month?: boolean;
+  /** pra onde voltar quando a tela foi aberta direto pelo endereço */
+  back?: string;
 }) {
   const navigate = useNavigate();
-  const back = () => { if (window.history.state?.idx > 0) navigate(-1); else navigate('/'); };
+  const back = () => { if (window.history.state?.idx > 0) navigate(-1); else navigate(home); };
   return (
     <div className="mb-6 mt-3">
       <div className="flex items-center gap-1">

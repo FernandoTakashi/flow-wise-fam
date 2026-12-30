@@ -101,11 +101,12 @@ interface SnapshotRows {
   invoices: unknown[]; transactions: unknown[]; investments: unknown[];
   /** ausente quando a API publicada ainda é a versão anterior */
   bankAccounts?: unknown[];
+  settings?: { save_goal_cents?: number | null } | null;
   periodLocks: unknown[]; locksError?: string;
 }
 
 async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
-  const [m, a, c, cb, rec, inv, tx, i, b, l] = await Promise.all([
+  const [m, a, c, cb, rec, inv, tx, i, b, l, s] = await Promise.all([
     supabase.from('wallet_members').select('wallet_id, user_id, role, profiles(id, name, email)').eq('wallet_id', wid),
     supabase.from('accounts').select('*').eq('wallet_id', wid).order('created_at'),
     supabase.from('categories').select('*').eq('wallet_id', wid).order('name'),
@@ -117,13 +118,14 @@ async function fetchWalletSnapshotDirect(wid: string): Promise<SnapshotRows> {
     supabase.from('bank_investments').select('*, bank_connections(created_by)').eq('wallet_id', wid).order('balance_cents', { ascending: false }),
     supabase.from('bank_accounts').select('*, bank_connections(created_by, last_synced_at)').eq('wallet_id', wid),
     supabase.from('period_locks').select('*').eq('wallet_id', wid),
+    supabase.from('wallet_settings').select('*').eq('wallet_id', wid).maybeSingle(),
   ]);
   for (const res of [m, a, c, cb, rec, inv, i, b]) if (res.error) throw res.error;
   return {
     members: m.data ?? [], accounts: a.data ?? [], categories: c.data ?? [], categoryBudgets: cb.data ?? [],
     recurrences: rec.data ?? [],
     invoices: inv.data ?? [], transactions: tx, investments: i.data ?? [], bankAccounts: b.data ?? [],
-    periodLocks: l.data ?? [], locksError: l.error?.message,
+    settings: s.data, periodLocks: l.data ?? [], locksError: l.error?.message,
   };
 }
 
@@ -263,9 +265,11 @@ interface FinanceApi {
   addCategory(c: { name: string; kind: CategoryKind; icon?: string; color?: string }): Promise<void>;
   updateCategory(id: UUID, patch: Partial<{ name: string; icon: string; color: string; archived: boolean; budgetGroup: BudgetGroup | null }>): Promise<void>;
   deleteCategory(id: UUID): Promise<void>;
-  /** Orçamento 50/30/20: valor mensal destinado a uma categoria (substitui a sugestão automática). */
+  /** quanto guardar por mês; null volta pra sugestão (20% da renda fixa) */
+  setSaveGoal(cents: number | null): Promise<void>;
+  /** limite mensal da categoria no Orçamento */
   setCategoryBudget(categoryId: UUID, amountCents: number): Promise<void>;
-  /** Remove o valor salvo — volta a usar a sugestão automática (média dos últimos 3 meses). */
+  /** tira o limite: a categoria volta a se comparar com o normal dela */
   clearCategoryBudget(categoryId: UUID): Promise<void>;
 
   updateTransaction(id: UUID, patch: Partial<NewTransaction>): Promise<void>;
@@ -313,6 +317,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [skewMs, setSkewMs] = useState(0);
   const [today, setToday] = useState<string>(todayISO());
+  const [saveGoalCents, setSaveGoalCents] = useState<number | null>(null);
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [walletId, setWalletId] = useState<UUID | null>(() => {
     try { return localStorage.getItem(WALLET_KEY); } catch { return null; }
@@ -339,8 +344,8 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   // Retrato imutável da carteira — entrada de todos os seletores de `@/core`.
   const data: FinanceData = useMemo(() => ({
     transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments,
-    members, periodLocks, today,
-  }), [transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments, members, periodLocks, today]);
+    members, periodLocks, saveGoalCents, today,
+  }), [transactions, accounts, categories, categoryBudgets, recurrences, invoices, investments, members, periodLocks, saveGoalCents, today]);
 
   const serverNow = useCallback(() => new Date(Date.now() + skewRef.current), []);
   const computeToday = useCallback(() => setToday(spDateISO(new Date(Date.now() + skewRef.current))), []);
@@ -373,6 +378,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     setTransactions(rows.transactions.map(mapTransaction));
     setInvestments(rows.investments.map(mapInvestment));
     setPeriodLocks(rows.periodLocks.map(mapLock));
+    setSaveGoalCents(rows.settings?.save_goal_cents ?? null);
   }, []);
 
   const syncServerClock = useCallback(async () => {
@@ -568,6 +574,12 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const clearCategoryBudget: FinanceApi['clearCategoryBudget'] = async (categoryId) => {
     const wid = requireWallet();
     await apiFetch('/crud', { method: 'DELETE', body: JSON.stringify({ resource: 'categoryBudget', walletId: wid, categoryId }) });
+    await reload();
+  };
+
+  const setSaveGoal: FinanceApi['setSaveGoal'] = async (cents) => {
+    const wid = requireWallet();
+    await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'settings', walletId: wid, saveGoalCents: cents }) });
     await reload();
   };
 
@@ -799,7 +811,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     totalInvestedCents, budgetSummary,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
-    addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget,
+    addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget, setSaveGoal,
     updateTransaction, deleteTransaction,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,
     addRecurrence, updateRecurrence, deleteRecurrence,

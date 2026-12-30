@@ -18,7 +18,7 @@ export function Badge({ bank, name, card }: { bank?: BankKey; name: string; card
     );
   }
   return bank ? (
-    <span data-bank={bank} className={cn('bank-tone h-[38px] w-[38px] shrink-0 overflow-hidden rounded-[11px]', bank === 'itau' ? 'p-[3px]' : 'p-[7px]')}>
+    <span data-bank={bank} className={cn('bank-tone block h-[38px] w-[38px] shrink-0 overflow-hidden rounded-[11px]', bank === 'itau' ? 'p-[3px]' : 'p-[7px]')}>
       <BankLogo bank={bank} />
     </span>
   ) : (
