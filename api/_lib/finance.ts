@@ -1,12 +1,11 @@
 // Operações de escrita no domínio financeiro a partir do backend (bot / cron).
 // Espelha a lógica de FinanceContext.tsx (refFor / ensureInvoice / markRecurrence).
-import { randomUUID } from 'node:crypto';
 import { admin } from './supabaseAdmin.js';
 import { bankManagedSince } from './bankImport.js';
 import { matchTextFrom } from './bankReconcile.js';
 import { purchaseKey } from './core.generated.js';
 import {
-  addMonthsISO, invoiceDates, isoParts, recurrenceDueISO, resolveInvoiceRef, splitInstallments,
+  addDaysISO, invoiceDates, isoParts, recurrenceDueISO, resolveInvoiceRef,
 } from './shared.js';
 
 export interface AccountRow {
@@ -90,79 +89,6 @@ export async function ensureInvoice(walletId: string, card: AccountRow, dateISO:
     throw ins.error;
   }
   return ins.data.id as string;
-}
-
-export interface EntryInput {
-  kind: 'income' | 'expense';
-  description: string;
-  amountCents: number;
-  accountId: string | null;
-  categoryId: string | null;
-  dateISO: string;
-  note: string | null;
-  installments?: number | null;
-  /** parcela em que a compra está agora (1 = compra nova). Só o bot omite (sempre 1). */
-  installmentStart?: number | null;
-  shared?: boolean | null;
-  /** quem pagou/recebeu. Omitido (bot) = quem lançou; `null` explícito (app) = sem responsável. */
-  memberId?: string | null;
-  status?: 'pending' | 'cleared';
-  /** competência manual (só para não-cartão). Omitido = derivado da data. */
-  refMonth?: number | null;
-  refYear?: number | null;
-  /** Orçamento 50/30/20: sobrescreve o grupo da categoria só pra este lançamento. */
-  budgetGroup?: 'necessidade' | 'desejo' | null;
-}
-
-/** Cria um lançamento (bot: avulso com parcelas/divisão opcionais; app: espelha addTransaction). */
-export async function insertEntry(
-  bundle: WalletBundle, walletId: string, createdBy: string, entry: EntryInput, source: string,
-): Promise<{ accountName: string; onCard: boolean; parts: number }> {
-  const db = admin();
-  const spending = bundle.accounts.filter((a) => a.kind !== 'card' && !a.archived);
-  let account =
-    (entry.accountId && bundle.accounts.find((a) => a.id === entry.accountId)) || spending[0];
-  // receita nunca cai na fatura de um cartão — não faz sentido "receber" ali,
-  // e criaria uma invoice pra um recebimento (bug real: já aconteceu via
-  // picker do bot, que oferecia cartão como opção pra receita).
-  if (entry.kind === 'income' && account?.kind === 'card') account = spending[0] ?? account;
-  if (!account) throw new Error('Nenhuma conta disponível nesta carteira.');
-
-  // conta ligada ao banco (Open Finance): a partir do corte, o lançamento vem do banco
-  const managedSince = source !== 'import' ? await bankManagedSince(db, account.id) : null;
-  if (managedSince && entry.dateISO >= managedSince) {
-    throw new Error(`${account.name} está ligada ao banco: os lançamentos a partir de `
-      + `${managedSince.split('-').reverse().join('/')} chegam sozinhos (1x por dia). Use outra conta ou só classifique o que chegar.`);
-  }
-
-  const onCard = account.kind === 'card';
-  const n = onCard && entry.installments && entry.installments > 1 ? Math.min(entry.installments, 60) : 1;
-  // parcela atual: só materializa da `start` até a `n` (parcelas já pagas ficam de fora)
-  const start = Math.min(Math.max(1, Math.floor(entry.installmentStart ?? 1)), n);
-  const parts = splitInstallments(entry.amountCents, n);
-  const group = n > 1 ? randomUUID() : null;
-  const status = entry.status ?? 'cleared';
-  const memberId = entry.memberId === undefined ? createdBy : entry.memberId;
-  const baseDesc = entry.description ?? '';
-
-  const isShared = entry.kind === 'expense' && entry.shared === true;
-  for (let k = 0; k <= n - start; k += 1) {
-    const no = start + k;                                  // nº da parcela (1..n)
-    const dISO = n > 1 ? addMonthsISO(entry.dateISO, k) : entry.dateISO;
-    const invoiceId = onCard ? await ensureInvoice(walletId, account, dISO) : null;
-    const ref = refFor(dISO, account, { refMonth: entry.refMonth, refYear: entry.refYear });
-    const { error } = await db.from('transactions').insert({
-      wallet_id: walletId, account_id: account.id, kind: entry.kind, amount_cents: parts[no - 1],
-      date: dISO, ref_month: ref.refMonth, ref_year: ref.refYear, status,
-      description: n > 1 ? `${baseDesc} (${no}/${n})` : baseDesc,
-      category_id: entry.categoryId, member_id: memberId, created_by: createdBy,
-      card_invoice_id: invoiceId, note: entry.note, source, shared: isShared,
-      installment_group: group, installment_no: n > 1 ? no : null, installment_of: n > 1 ? n : null,
-      budget_group: entry.budgetGroup ?? null,
-    });
-    if (error) throw error;
-  }
-  return { accountName: account.name, onCard, parts: n };
 }
 
 /**
@@ -328,12 +254,6 @@ async function linkOccurrenceToImported(
   }
 }
 
-const addDaysISO = (iso: string, days: number): string => {
-  const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
-
 /**
  * Liga à conta fixa o lançamento do banco que a pessoa apontou. Não cria regra: quem
  * recebeu hoje pode receber amanhã por outro motivo.
@@ -428,7 +348,7 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
   }
   if (patch.memberId !== undefined) row.member_id = patch.memberId;
   if (patch.status !== undefined) row.status = patch.status;
-  if (patch.note !== undefined) row.note = patch.note;
+  if (patch.note !== undefined) row.note = patch.note?.trim().slice(0, 80) || null;
   if (patch.shared !== undefined) row.shared = current.kind === 'income' ? false : patch.shared;
   if (patch.budgetGroup !== undefined) row.budget_group = patch.budgetGroup;
 
@@ -469,7 +389,8 @@ export async function updateEntry(bundle: WalletBundle, walletId: string, id: st
 
   const { error } = await db.from('transactions').update(row).eq('id', id);
   if (error) throw error;
-  if (mark && (current.installment_of ?? 0) > 1) await markOtherParcels(walletId, current, mark);
+  const shared = { ...mark, ...(patch.note !== undefined && current.source === 'import' ? { note: row.note as string | null } : {}) };
+  if (Object.keys(shared).length > 0 && (current.installment_of ?? 0) > 1) await updateOtherParcels(walletId, current, shared);
 }
 
 const IDS_PER_CALL = 100;
@@ -505,8 +426,8 @@ const keyOfRow = (r: ParcelRow) => purchaseKey({
   description: r.description ?? '', installmentNo: r.installment_no, installmentOf: r.installment_of, refMonth: r.ref_month, refYear: r.ref_year,
 });
 
-/** As outras parcelas da compra são da mesma pessoa. Mês fechado fica como está. */
-async function markOtherParcels(walletId: string, current: ParcelRow, mark: OtherMark): Promise<void> {
+/** As outras parcelas da compra são da mesma pessoa e têm o mesmo nome. Mês fechado fica como está. */
+async function updateOtherParcels(walletId: string, current: ParcelRow, mark: OtherMark & { note?: string | null }): Promise<void> {
   const db = admin();
   const [parcels, locks] = await Promise.all([
     db.from('transactions').select('id, account_id, description, ref_month, ref_year, installment_no, installment_of')
@@ -647,20 +568,6 @@ export async function createRecurrence(walletId: string, input: RecurrenceInput)
     ...(input.icon ? { icon: input.icon } : {}),
   });
   if (error) throw error;
-}
-
-export interface LastTxRow {
-  id: string; description: string | null; amount_cents: number; kind: string; date: string;
-}
-
-/** Último lançamento avulso (não-transferência) criado por essa pessoa nesta carteira — pro "desfazer". */
-export async function lastTransaction(walletId: string, createdBy: string): Promise<LastTxRow | null> {
-  const db = admin();
-  const { data } = await db.from('transactions')
-    .select('id, description, amount_cents, kind, date')
-    .eq('wallet_id', walletId).eq('created_by', createdBy).neq('kind', 'transfer')
-    .order('created_at', { ascending: false }).limit(1).maybeSingle();
-  return (data as LastTxRow) ?? null;
 }
 
 /** Estorna o pagamento de uma fatura: reabre e apaga a transferência. */

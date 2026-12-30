@@ -3,7 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { accountLabel, availableText, bankKey, type InvoiceView, type TimelineMonth } from '@/core';
+import { accountLabel, availableText, bankKey, isOnce, type InvoiceView, type TimelineMonth } from '@/core';
 import { BigMoney } from '@/components/BigMoney';
 import { InvoiceDetail } from '@/components/bank/InvoiceDetail';
 import { invoiceWhen } from '@/components/bank/names';
@@ -127,7 +127,7 @@ function Fixos({ month, year, future }: { month: number; year: number; future: b
   const { recurrenceOccurrences } = useFinance();
   const iconOf = useFixoIcon();
   const [open, setOpen] = useState<FixoRef | null>(null);
-  const all = useMemo(() => recurrenceOccurrences(month, year), [recurrenceOccurrences, month, year]);
+  const all = useMemo(() => recurrenceOccurrences(month, year).filter((o) => !isOnce(o.recurrence)), [recurrenceOccurrences, month, year]);
   const bills = all.filter((o) => o.recurrence.kind === 'expense');
   const incomes = all.filter((o) => o.recurrence.kind === 'income');
   if (all.length === 0) return null;
@@ -196,9 +196,11 @@ function CanSpend({ month, year }: { month: number; year: number }) {
 
 /** Mês que ainda não chegou: o que já se sabe que vai sair. */
 function Expected({ m }: { m: TimelineMonth }) {
+  const { recurrenceOccurrences } = useFinance();
   const invoices = useMonthInvoices(m.month, m.year).reduce((s, x) => s + x.oursCents, 0);
+  const ahead = recurrenceOccurrences(m.month, m.year).some((o) => isOnce(o.recurrence) && !o.onCard && o.status !== 'paid');
   const parts = [
-    { name: 'Faturas já conhecidas', cents: invoices }, { name: 'Fixos na conta', cents: Math.max(0, m.outCents - invoices) },
+    { name: 'Faturas já conhecidas', cents: invoices }, { name: ahead ? 'Fixos e o que você já lançou' : 'Fixos na conta', cents: Math.max(0, m.outCents - invoices) },
   ].filter((p) => p.cents > 0).sort((a, b) => b.cents - a.cents);
   if (parts.length === 0) return null;
   return (

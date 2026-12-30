@@ -84,7 +84,7 @@ export function TelegramIntegration() {
     return (
       <div className="space-y-4">
         <p className="flex items-center gap-2 font-semibold text-good"><CheckCircle2 className="h-5 w-5 shrink-0" />Conectado a @{botUser}</p>
-        <p className="text-muted-foreground">Chegam no seu chat os lembretes das contas de {wallet?.name}, um resumo com dicas toda segunda e um aviso quando o dia a dia chega perto do teto. Para ver na hora, mande <strong className="text-foreground">/resumo</strong>.</p>
+        <p className="text-muted-foreground">Chegam no seu chat os lembretes das contas de {wallet?.name}, um resumo com dicas toda segunda e um aviso quando o dinheiro está acabando ou um banco para de mandar os lançamentos. Dá também para perguntar, como em <strong className="text-foreground">quanto foi de Uber desde novembro?</strong></p>
         <ConfirmDialog title="Desconectar o Telegram?" description="Os lembretes e as dicas param de chegar. Dá para conectar de novo quando quiser." confirmLabel="Desconectar" onConfirm={disconnect}
           trigger={<Button variant="secondary" className="w-full" disabled={busy}>Desconectar</Button>} />
       </div>

@@ -2,14 +2,16 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFinance } from '@/contexts/FinanceContext';
-import { accountLabel, otherWho, type OtherBalance, type OtherEntry } from '@/core';
+import { accountLabel, otherWho, txName, type OtherBalance, type OtherEntry } from '@/core';
 import { useLast } from '@/hooks/use-last';
 import { useRun } from '@/hooks/use-run';
+import { useToast } from '@/hooks/use-toast';
+import { chargeMessage } from '@/lib/chargeMessage';
 import { formatDayMonthShort, MONTHS_PT } from '@/lib/dates';
-import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { invoiceWhen } from '@/components/bank/names';
+import { EarlierPicker } from './Earlier';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Field } from '@/components/Field';
 import { MoneyInput } from '@/components/MoneyInput';
@@ -68,6 +70,7 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
   const { accounts, removeOtherPerson } = useFinance();
   const [all, setAll] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [charging, setCharging] = useState(false);
   const { person, cents, entries } = b;
 
   const lineOf = (e: OtherEntry): { name: string; sub: string } => {
@@ -80,10 +83,11 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
     const part = t.otherCents != null && t.otherCents < t.amountCents;
     const card = accounts.find((a) => a.id === t.accountId && a.kind === 'card');
     const parcel = (t.installmentOf ?? 0) > 1 ? `, ${t.installmentNo} de ${t.installmentOf}` : '';
-    return { name: merchantName(t.description), sub: `${formatDayMonthShort(t.date)}${parcel}${card ? `, no ${accountLabel(card)}` : ''}${part ? `, parte de ${formatBRL(t.amountCents)}` : ''}` };
+    return { name: txName(t), sub: `${formatDayMonthShort(t.date)}${parcel}${card ? `, no ${accountLabel(card)}` : ''}${part ? `, parte de ${formatBRL(t.amountCents)}` : ''}` };
   };
 
   if (editing) return <EditPerson b={b} onDone={() => setEditing(false)} />;
+  if (charging) return <Charge b={b} onDone={() => setCharging(false)} />;
   return (
     <div>
       <div className="font-display text-[40px] font-bold leading-tight tracking-[-0.03em]">{formatBRL(Math.abs(cents))}</div>
@@ -92,6 +96,7 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
           : cents < 0 ? 'É o que essa pessoa te deve. Só conta como seu quando o dinheiro chegar.'
             : 'Ninguém deve nada.'} Contando desde {formatDayMonthShort(person.since)}.
       </p>
+      {cents < 0 && <Button className="mt-4 w-full" onClick={() => setCharging(true)}>Montar cobrança</Button>}
       <ul className="mt-3">
         {(all ? entries : entries.slice(0, PREVIEW)).map((e) => {
           const { name, sub } = lineOf(e);
@@ -112,6 +117,12 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
       {entries.length > PREVIEW && (
         <Button variant="secondary" size="sm" className="mt-4" onClick={() => setAll((v) => !v)}>{all ? 'Ver menos' : `Ver os ${entries.length} movimentos`}</Button>
       )}
+      {b.before.length > 0 && (
+        <section>
+          <H2>Antes de {formatDayMonthShort(person.since)}</H2>
+          <EarlierPicker b={b} />
+        </section>
+      )}
       <div className="mt-6 grid gap-2.5">
         <Button asChild variant="secondary"><Link to={`/extrato?quem=${encodeURIComponent(otherWho(person.id))}`}>Ver no extrato</Link></Button>
         <Button variant="secondary" onClick={() => setEditing(true)}>Mudar nome ou saldo do começo</Button>
@@ -119,6 +130,33 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
           description={`${cents !== 0 ? `Ainda há ${formatBRL(Math.abs(cents))} em aberto. ` : ''}O nome sai das telas. O que já foi marcado continua fora dos seus gastos.`}
           onConfirm={async () => { await removeOtherPerson(person.id); onClose(); }}
           trigger={<Button variant="ghost" className="text-bad">Encerrar a conta</Button>} />
+      </div>
+    </div>
+  );
+}
+
+/** O texto fica aberto pra mudar; quem manda é a pessoa, pelo aplicativo que quiser. */
+function Charge({ b, onDone }: { b: OtherBalance; onDone: () => void }) {
+  const { today } = useFinance();
+  const { toast } = useToast();
+  const [text, setText] = useState(() => chargeMessage(b, today));
+  const canShare = typeof navigator.share === 'function';
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); toast({ title: 'Mensagem copiada' }); }
+    catch { toast({ title: 'Não deu para copiar', description: 'Selecione o texto e copie à mão.', variant: 'destructive' }); }
+  };
+  // fechar a janela de compartilhar também cai aqui, e não é erro
+  const share = () => navigator.share({ text }).catch((e: Error) => { if (e.name !== 'AbortError') void copy(); });
+  return (
+    <div className="pt-2">
+      <Field label="Mensagem" hint="O que essa pessoa já mandou quita primeiro o mais antigo. Mude o que quiser antes de enviar.">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(16, text.split('\n').length + 2)}
+          className="block w-full resize-none rounded-[14px] border-0 bg-muted px-4 py-3 text-[16px] leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink" />
+      </Field>
+      <div className="mt-5 grid gap-2.5">
+        {canShare && <Button onClick={share} disabled={!text.trim()}>Enviar por…</Button>}
+        <Button variant={canShare ? 'secondary' : 'default'} onClick={copy} disabled={!text.trim()}>Copiar mensagem</Button>
+        <Button variant="ghost" onClick={onDone}>Voltar</Button>
       </div>
     </div>
   );

@@ -42,6 +42,8 @@ export interface OccurrenceView {
 export interface InvoiceRow {
   key: string;
   description: string;
+  /** o que mostrar: o nome dado pela pessoa ou o do banco, legível */
+  name: string;
   dateISO: string;
   amountCents: number;
   type: 'variavel' | 'fixo' | 'previsto';

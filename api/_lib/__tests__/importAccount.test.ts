@@ -91,6 +91,14 @@ describe('importAccount', () => {
     expect([cat('0'), cat('1'), cat('2')]).toEqual(['Alimentação', 'Lazer', 'Lazer']);
   });
 
+  it('o nome dado pela pessoa sobrevive à releitura, até quando o banco muda o texto', async () => {
+    remote.list = [p('1', {})];
+    await run(conta);
+    txs()[0].note = 'Café da reunião';
+    remote.list = [p('1', { description: 'PADARIA DO CENTRO' })];
+    await run(conta);
+    expect(txs()[0]).toMatchObject({ note: 'Café da reunião', description: 'PADARIA DO CENTRO' });
+  });
   it('quem gastou nasce em aberto, e a escolha do usuário sobrevive à próxima importação', async () => {
     remote.list = [p('1', {})];
     await run(master);

@@ -1,5 +1,6 @@
 import { dayOfMonthISO, invoiceDates, isoParts, recurrenceDueISO, resolveInvoiceRef } from '@/lib/dates';
 import type { Recurrence, Transaction } from '@/types';
+import { txName } from './names';
 import { installmentBase, purchaseKey } from './others';
 import type { FinanceData, InvoicePhase, InvoiceRow, InvoiceView } from './types';
 
@@ -103,16 +104,16 @@ function listedInvoiceView(d: FinanceData, cardId: string, month: number, year: 
   const projected = phase === 'open' || phase === 'upcoming' ? projectedCardFixos(d, cardId, month, year) : [];
   const rows: InvoiceRow[] = [
     ...posted.map((t) => ({
-      key: t.id, description: t.description || '—', dateISO: t.date, amountCents: t.amountCents,
+      key: t.id, description: t.description || '—', name: txName(t), dateISO: t.date, amountCents: t.amountCents,
       type: (t.recurrenceId ? 'fixo' : 'variavel') as InvoiceRow['type'], projected: false,
       installmentNo: t.installmentNo, installmentOf: t.installmentOf,
     })),
     ...projected.map((p) => ({
-      key: `proj:${p.recurrence.id}`, description: p.recurrence.description, dateISO: p.dueISO,
+      key: `proj:${p.recurrence.id}`, description: p.recurrence.description, name: p.recurrence.description, dateISO: p.dueISO,
       amountCents: p.amountCents, type: 'previsto' as const, projected: true,
     })),
     ...parcels.map((p) => ({
-      key: `parc:${p.last.id}`, description: p.last.description.replace(/\s*\d{1,2}\/\d{1,2}\s*$/, ''), dateISO: p.dateISO,
+      key: `parc:${p.last.id}`, description: p.last.description.replace(/\s*\d{1,2}\/\d{1,2}\s*$/, ''), name: txName(p.last), dateISO: p.dateISO,
       amountCents: p.last.amountCents, type: 'previsto' as const, projected: true,
       installmentNo: p.installmentNo, installmentOf: p.last.installmentOf,
     })),

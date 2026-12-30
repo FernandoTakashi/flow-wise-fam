@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Account, CardInvoice, OtherPerson, Recurrence, Transaction } from '@/types';
 import {
-  cashAhead, computeBudget, invoiceShare, computeInvoiceView, monthSummary, othersBalances, projection, recurrenceOccurrences, spendTx, spreadMarks, theirPart, whoOf,
+  allTheirs, cashAhead, computeBudget, countEarlier, invoiceShare, computeInvoiceView, monthSummary, othersBalances, projection, recurrenceOccurrences, spendTx, spreadMarks, theirPart, whoOf,
   type FinanceData,
 } from '@/core';
 
@@ -56,6 +56,12 @@ describe('renda e gasto só com o que é nosso', () => {
     expect(s.incomeRealizedCents).toBe(830000);
     expect(s.expenseRealizedCents + s.pendingExpenseCents).toBe(57000);
     expect(s.othersPendingCents).toBe(130000);
+  });
+  it('a parcela que ainda vem, de compra de outra pessoa, não entra no nosso dia a dia', () => {
+    const parcel = (o: Partial<Transaction>) => base({ transactions: [onCard('meu', 6, { amountCents: 35000, installmentNo: 2, installmentOf: 10, ...o })] });
+    expect(computeBudget(parcel({}), 6, 2026).everydayCents).toBe(35000);
+    expect(computeBudget(parcel({ otherPersonId: 'bia' }), 6, 2026).everydayCents).toBe(0);
+    expect(computeBudget(parcel({ otherPersonId: 'bia', otherCents: 10000 }), 6, 2026).everydayCents).toBe(25000);
   });
   it('a parte que sobra não carrega mais a marca', () => {
     const part = theirPart(d.accounts);
@@ -170,4 +176,42 @@ it('parcela que chega depois herda a marca da compra, e só da mesma compra', ()
   expect(people([p(1, 5, { otherPersonId: 'bia' }), p(2, 6), p(1, 6), p(3, 7)])).toEqual(['bia', 'bia', null, 'bia']);
   // de volta para nós na parcela mais nova
   expect(people([p(3, 7), p(2, 6, { otherCents: 0 }), p(1, 5, { otherPersonId: 'bia' })])).toEqual([null, null, 'bia']);
+});
+
+describe('débito de antes do começo da conta', () => {
+  const d = base({
+    otherPeople: [bia({ since: '2026-06-15', openingCents: 31000 })],
+    transactions: [
+      tx({ id: 'pix', amountCents: 8200, date: '2026-06-14', otherPersonId: 'bia' }), tx({ id: 'trem', amountCents: 610, date: '2026-06-14', otherPersonId: 'bia' }),
+      tx({ id: 'antigo', amountCents: 610, date: '2026-06-05', otherPersonId: 'bia' }), tx({ id: 'outro', amountCents: 16300, date: '2026-06-02', otherPersonId: 'bia' }),
+      tx({ id: 'novo', amountCents: 1000, date: '2026-06-16', otherPersonId: 'bia' }),
+    ],
+  });
+  const [b] = othersBalances(d);
+  it('aparece separado e fora do saldo', () => {
+    expect(b.before.map((e) => e.key)).toEqual(['pix', 'trem', 'antigo', 'outro']);
+    expect(b.cents).toBe(31000 - 1000);
+  });
+  it('contar muda o saldo só pelo que foi escolhido', () => {
+    const patch = countEarlier(d, 'bia', ['trem', 'antigo'])!;
+    expect(patch).toEqual({ since: '2026-06-05', openingCents: 31000 + 8200 });
+    const [after] = othersBalances({ ...d, otherPeople: [bia(patch)] });
+    expect(after.cents).toBe(b.cents - 1220);
+    expect(after.before.map((e) => e.key)).toEqual(['outro']);
+    expect(countEarlier(d, 'bia', ['novo'])).toBeNull();
+  });
+  it('fatura que venceu no meio não entra de carona', () => {
+    const with5 = { ...d, invoices: [...d.invoices, inv('dela', 5)], transactions: [...d.transactions, onCard('dela', 5, { amountCents: 90000 })] };
+    const [before] = othersBalances(with5);
+    const [after] = othersBalances({ ...with5, otherPeople: [bia(countEarlier(with5, 'bia', ['antigo'])!)] });
+    expect(after.cents).toBe(before.cents - 610);
+  });
+  it('só o que é todo dela perde a categoria', () => {
+    const whole = allTheirs(d.accounts);
+    expect(whole(tx({ amountCents: 100, otherPersonId: 'bia' }))).toBe(true);
+    expect(whole(tx({ amountCents: 100, otherPersonId: 'bia', otherCents: 40 }))).toBe(false);
+    expect(whole(tx({ accountId: 'dela', amountCents: 100 }))).toBe(true);
+    expect(whole(tx({ accountId: 'dela', amountCents: 100, otherCents: 0 }))).toBe(false);
+    expect(whole(tx({ amountCents: 100 }))).toBe(false);
+  });
 });

@@ -81,8 +81,7 @@ produção. Precisa:
    do domínio fixo do passo 6), marcadas só pra **Preview**.
 3. `ANTHROPIC_API_KEY` pode ser a mesma nos dois ambientes (não tem dado
    sensível de carteira nela) ou ficar de fora do staging — sem ela o bot
-   de teste cai no modo regex, o que ainda serve pra testar o fluxo de
-   lançamento.
+   de teste responde só com o resumo do mês.
 4. `CRON_SECRET` pode ser um valor novo só pra staging, ou reusar — protege
    só o `/api/diag` e o cron, não é segredo de dado.
 

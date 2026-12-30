@@ -2,10 +2,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFinance } from '@/contexts/FinanceContext';
-import { bankKey } from '@/core';
+import { bankKey, txName } from '@/core';
 import { useLast } from '@/hooks/use-last';
 import { formatDayMonthShort } from '@/lib/dates';
-import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { Account, Transaction } from '@/types';
@@ -90,7 +89,7 @@ function AccountSheet({ account, open, onClose }: { account: Account; open: bool
           return (
             <li key={t.id} className="flex justify-between gap-4 border-b border-border py-3">
               <span className="min-w-0">
-                <span className="block truncate font-semibold">{merchantName(t.description)}</span>
+                <span className="block truncate font-semibold">{txName(t)}</span>
                 <span className="block text-[14px] text-muted-foreground">{formatDayMonthShort(t.date)}{note ? `, ${note}` : ''}</span>
               </span>
               <span className={cn('shrink-0 font-semibold', v > 0 && !note && 'text-good', note && 'text-muted-foreground')}>

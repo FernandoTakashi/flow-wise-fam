@@ -18,12 +18,10 @@ export const spDateISO = (d: Date): string =>
     timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(d);
 
-/** Soma meses preservando o dia (com clamp para meses curtos). */
-export const addMonthsISO = (iso: string, months: number): string => {
-  const { y, m, d } = isoParts(iso);
-  const target = new Date(y, m + months, 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  return toISO(new Date(target.getFullYear(), target.getMonth(), Math.min(d, lastDay)));
+export const addDaysISO = (iso: string, days: number): string => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 };
 
 /** Dia `day` do mês (m 0-11), com clamp (ex.: dia 31 em fevereiro → 28/29). */
@@ -91,18 +89,8 @@ export const toCents = (value: number | string): number => {
 export const formatBRL = (cents: number): string =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format((cents || 0) / 100);
 
-/** Divide um total em `n` partes inteiras; a última absorve o resto. */
-export const splitInstallments = (totalCents: number, n: number): number[] => {
-  if (n <= 1) return [totalCents];
-  const base = Math.floor(totalCents / n);
-  const parts = new Array(n).fill(base);
-  parts[n - 1] = totalCents - base * (n - 1);
-  return parts;
-};
-
 /**
- * Divide um total em `n` partes iguais pra dividir uma despesa entre pessoas
- * (diferente de `splitInstallments`, que é pra parcelas de fatura). O resto
+ * Divide um total em `n` partes iguais pra dividir uma despesa entre pessoas. O resto
  * em centavos vai 1 a 1 pras primeiras pessoas, em vez de empilhar tudo numa
  * pessoa só — senão, quem sempre cai por último acumula o resto despesa
  * após despesa.

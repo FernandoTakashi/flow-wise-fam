@@ -9,12 +9,17 @@ import { Field } from '@/components/Field';
 import { MoneyInput } from '@/components/MoneyInput';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
+import { EarlierPicker } from './Earlier';
 
 interface Props { t: Transaction; person: OtherPerson; cents: number; disabled?: boolean; /** null = o valor inteiro */ onSave: (cents: number | null) => Promise<boolean> }
 
 export function PartRow(p: Props) {
+  const { othersBalances } = useFinance();
   const [open, setOpen] = useState(false);
+  const [counting, setCounting] = useState(false);
   const { t, person, cents, disabled } = p;
+  // débito ou Pix de antes do começo da conta com a pessoa
+  const early = t.date < person.since ? othersBalances().find((b) => b.person.id === person.id && b.before.some((e) => e.key === t.id)) : undefined;
   return (
     <>
       <button type="button" disabled={disabled} onClick={() => setOpen(true)} aria-haspopup="dialog"
@@ -22,11 +27,15 @@ export function PartRow(p: Props) {
         <span className="min-w-0 truncate text-muted-foreground">Parte de {person.name}</span>
         <span className="flex shrink-0 items-center gap-2 font-semibold">{cents === t.amountCents ? 'Tudo' : formatBRL(cents)}<ChevronRight aria-hidden="true" className="h-5 w-5 text-muted-foreground" /></span>
       </button>
-      {t.date < person.since && (
-        <p className="mt-2 text-[14px] text-muted-foreground">
-          Fica fora dos seus números, mas não muda o saldo com {person.name}, que conta desde {formatDayMonthShort(person.since)}. Dá para mudar a data em Ajustes, Dinheiro dos outros.
-        </p>
+      {early && (
+        <div className="border-b border-border py-3">
+          <p className="text-[14px] text-muted-foreground">Ainda não está no saldo com {person.name}, que começou a contar em {formatDayMonthShort(person.since)}.</p>
+          <button type="button" disabled={disabled} onClick={() => setCounting(true)} className="-mb-2 block min-h-[44px] font-semibold underline underline-offset-4">Contar no saldo</button>
+        </div>
       )}
+      <Sheet open={counting} onClose={() => setCounting(false)} title={`Antes de ${formatDayMonthShort(person.since)}`}>
+        {counting && early && <EarlierPicker b={early} picked={[t.id]} onDone={() => setCounting(false)} />}
+      </Sheet>
       <Sheet open={open} onClose={() => setOpen(false)} title={`Quanto é de ${person.name}?`}>{open && <Form {...p} onDone={() => setOpen(false)} />}</Sheet>
     </>
   );

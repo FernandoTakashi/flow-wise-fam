@@ -44,3 +44,19 @@ describe('matchRecurrences', () => {
     expect(pairs([occ('Curso', 1000, { matchText: 'FACUL EXEMPLO' })], [tx('1', 1090, 'FACUL EXEMPLO MENSALIDADE')])).toEqual({ Curso: '1' });
   });
 });
+
+describe('gasto lançado antes do banco', () => {
+  const o = (amount: number, p: Partial<OpenOccurrence> = {}) => occ('Presente', amount, { once: true, ...p });
+  it('valor redondo na mesma conta e perto do dia basta, sem o nome', () => {
+    expect(pairs([o(200)], [tx('1', 200, 'PIX ENVIADO FULANO', { date: '2026-11-12' })])).toEqual({ Presente: '1' });
+    expect(pairs([o(200)], [tx('1', 200, 'X', { date: '2026-11-19' })])).toEqual({});
+    expect(pairs([o(200)], [tx('1', 200, 'X', { date: '2026-11-06' })])).toEqual({});
+    expect(pairs([o(200)], [tx('1', 200, 'X', { accountId: 'b' })])).toEqual({});
+    expect(pairs([o(200)], [tx('1', 210, 'X')])).toEqual({});
+  });
+  it('compra parcelada: a primeira parcela resolve pelo total, com centavos de sobra', () => {
+    const p = (id: string, no: number) => tx(id, 33.33, 'LOJA', { installmentOf: 3, installmentNo: no });
+    expect(pairs([o(100)], [p('1', 1)])).toEqual({ Presente: '1' });
+    expect(pairs([o(100)], [p('2', 2)])).toEqual({});
+  });
+});

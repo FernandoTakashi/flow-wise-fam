@@ -11,7 +11,7 @@ import { loanDeposits } from './bankLoans.js';
 import { listBills, listTransactions, type PluggyCreds, type PluggyTransaction } from './pluggy.js';
 import { credsForConnection } from './pluggyCreds.js';
 import { syncBills } from './bankBills.js';
-import { invoiceDates, invoiceRefFromDueMonth, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
+import { addDaysISO, invoiceDates, invoiceRefFromDueMonth, isoParts, resolveInvoiceRef, spDateISO } from './shared.js';
 import { autoLinkRecurrences, markPaidInvoices } from './bankReconcile.js';
 import { pairPassThrough, pairOwnTransfers } from './ownTransfers.js';
 import {
@@ -26,12 +26,6 @@ const MATCH_WINDOW_DAYS = 3;
 const RESYNC_DAYS = 120;
 // folga na leitura pra achar o par de uma transferência feita na virada do período
 const PAIR_MARGIN_DAYS = 4;
-
-const addDaysISO = (iso: string, days: number): string => {
-  const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
 
 // "Pagamento de fatura" na conta corrente / pagamento recebido no cartão:
 // é transferência (quita a fatura), não despesa nem receita.

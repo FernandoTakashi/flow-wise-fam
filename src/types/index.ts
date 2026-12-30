@@ -192,6 +192,7 @@ export interface Transaction {
   investMove?: boolean;
   /** Orçamento 50/30/20: sobrescreve o grupo da categoria só pra este lançamento. null = usa o padrão da categoria. */
   budgetGroup?: BudgetGroup | null;
+  /** no que veio do banco: o nome que a pessoa deu, no lugar do que o banco escreve */
   note?: string | null;
   /** gasto feito em conjunto pelos membros — marcador para o resumo, não divide contas */
   shared: boolean;

@@ -3,7 +3,7 @@ import { addDaysISO, dayOfMonthISO, daysBetween, isoParts } from '@/lib/dates';
 import { merchantName } from '@/lib/merchant';
 import type { Recurrence, Transaction } from '@/types';
 import { ownOfEntry } from './others';
-import { recurrenceOccurrences } from './recurrences';
+import { isOnce, recurrenceOccurrences } from './recurrences';
 import type { FinanceData, OccurrenceView } from './types';
 
 export interface AmountSuggestion { cents: number; months: number }
@@ -20,7 +20,7 @@ const linkedTo = (d: FinanceData, recurrenceId: string): Transaction[] =>
 /** O valor do meio dos últimos meses, quando já não é o previsto. Um mês fora da curva não muda a conta. */
 export function amountSuggestion(d: FinanceData, rec: Recurrence): AmountSuggestion | null {
   const last = linkedTo(d, rec.id).filter((t) => t.source === 'import').slice(0, LAST_MONTHS).map((t) => t.amountCents).sort((a, b) => a - b);
-  if (last.length === 0 || rec.installmentsTotal) return null;
+  if (last.length === 0 || rec.installmentsTotal || isOnce(rec)) return null;
   const cents = last.length % 2 ? last[(last.length - 1) / 2] : Math.round((last[last.length / 2 - 1] + last[last.length / 2]) / 2);
   return Math.abs(cents - rec.amountCents) > rec.amountCents * MIN_CHANGE ? { cents, months: last.length } : null;
 }
@@ -28,16 +28,22 @@ export function amountSuggestion(d: FinanceData, rec: Recurrence): AmountSuggest
 const WINDOW_DAYS = 20;
 const payee = (t: Transaction): string => merchantName(t.description).trim().toLowerCase();
 
+/** gasto lançado antes do banco: quanto antes do dia dito ele ainda pode ter caído */
+const ONCE_EARLY_DAYS = 2;
+
 /** Lançamentos do banco que podem ser esta conta fixa, do mais provável pro menos. */
 export function fixoCandidates(d: FinanceData, occ: OccurrenceView): Transaction[] {
   const { recurrence: rec, dueDateISO } = occ;
   const known = new Set(linkedTo(d, rec.id).filter((t) => t.source === 'import').map(payee));
   // conta paga no cartão só pode estar no cartão, e a da conta corrente, fora dele
   const cardIds = new Set(d.accounts.filter((a) => a.kind === 'card').map((a) => a.id));
+  // gasto lançado antes do banco: a pessoa disse a conta e o dia, compra velha não é ele
+  const once = isOnce(rec);
+  const near = (t: Transaction) => !once || (t.accountId === rec.accountId && daysBetween(rec.startDate, t.date) >= -ONCE_EARLY_DAYS);
   const score = (t: Transaction) => (known.has(payee(t)) ? 0 : 2) + (ownOfEntry(t) === rec.amountCents ? 0 : 1);
   const gap = (t: Transaction) => Math.abs(ownOfEntry(t) - rec.amountCents);
   return d.transactions
-    .filter((t) => t.source === 'import' && t.kind === rec.kind && !t.recurrenceId && cardIds.has(t.accountId) === occ.onCard && ownOfEntry(t) > 0 && t.date <= addDaysISO(d.today, WINDOW_DAYS)
+    .filter((t) => t.source === 'import' && t.kind === rec.kind && !t.recurrenceId && cardIds.has(t.accountId) === occ.onCard && ownOfEntry(t) > 0 && near(t) && t.date <= addDaysISO(d.today, WINDOW_DAYS)
       && Math.abs(daysBetween(t.date, dueDateISO)) <= WINDOW_DAYS && (known.has(payee(t)) || gap(t) <= rec.amountCents / 2))
     .sort((a, b) => score(a) - score(b) || gap(a) - gap(b));
 }

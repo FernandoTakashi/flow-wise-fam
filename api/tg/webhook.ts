@@ -8,11 +8,10 @@ import {
 } from '../_lib/telegram.js';
 import { findLink, redeemToken, setPending, takePending, type ChatLink } from '../_lib/chat.js';
 import {
-  categorizeEntries, loadWalletBundle, insertEntry, markOccurrence, occurrenceTx,
-  payInvoice, createRecurrence, lastTransaction, deleteEntry,
+  categorizeEntries, loadWalletBundle, markOccurrence, occurrenceTx, createRecurrence,
 } from '../_lib/finance.js';
-import { buildWalletContext } from '../_lib/context.js';
-import { interpret, interpretImage, interpretSplit, interpretSplitImage, type BotEntry, type BotSplitAction } from '../_lib/brain.js';
+import type { BotFixo } from '../_lib/ask.js';
+import { interpret, interpretSplit, interpretSplitImage, type BotSplitAction, type Turn } from '../_lib/brain.js';
 import { categoryByShortId, classifyMessage, loadFinance, looseOf, MES, planMessage } from '../_lib/plan.js';
 import { spDateISO, formatBRL, toCents, isoParts, dayOfMonthISO } from '../_lib/shared.js';
 import { buildSplitGroupContext, type SplitGroupContext } from '../_lib/splitContext.js';
@@ -25,20 +24,23 @@ import { setSplitPending, peekSplitPending, updateSplitPendingPayload, deleteSpl
 import { rateLimited, clientIp } from '../_lib/rateLimit.js';
 
 const HELP =
-  'Oi, eu sou a <b>Carolina</b> 👋 — a assistente da <b>CaRe Wallet</b>.\n\n' +
-  'Manda um gasto em uma linha — <code>mercado 87,50 nubank</code>, ' +
-  '<code>uber 23</code>, <code>tv 3000 em 10x nubank</code> — que eu mostro um resumo pra você confirmar.\n\n' +
-  'Ou manda a <b>foto de um comprovante</b> (PIX, cartão, boleto) que eu leio o valor sozinha.\n\n' +
-  'Pergunta à vontade: <i>quanto ainda posso gastar?</i> · <i>onde gastei mais?</i> · ' +
-  '<i>qual meu saldo?</i> · <i>quando vence a fatura?</i>\n\n' +
+  'Oi, eu sou a <b>Carolina</b>, a assistente da <b>CaRe Wallet</b>.\n\n' +
+  'Os lançamentos chegam sozinhos do banco, então aqui é só perguntar:\n' +
+  '• <i>quanto ainda posso gastar?</i>\n' +
+  '• <i>quanto foi de Uber desde novembro?</i>\n' +
+  '• <i>onde gastei mais em dezembro?</i>\n' +
+  '• <i>quando foi a última vez que paguei a luz?</i>\n' +
+  '• <i>como fica fevereiro?</i>\n\n' +
   '/resumo mostra como está o mês e o que dá para economizar.\n' +
   '/categorizar pergunta o que foram os gastos que eu não reconheci.\n\n' +
   'Também entendo:\n' +
-  '• <i>paguei o aluguel</i> — dá baixa num fixo\n' +
-  '• <i>paguei a fatura do nubank</i> — quita a fatura do cartão\n' +
-  '• <i>cadastra academia 89,90 todo dia 10</i> — cria um fixo novo\n' +
-  '• <i>desfaz</i> ou /desfazer — apaga o último lançamento que você fez\n\n' +
-  'Por aqui também chegam os lembretes de conta, um resumo toda segunda e um aviso quando o dia a dia chega perto do teto.';
+  '• <i>paguei o aluguel</i>, para marcar uma conta fixa\n' +
+  '• <i>cadastra academia 89,90 todo dia 10</i>, para criar uma conta fixa\n\n' +
+  'Por aqui chegam os lembretes de conta, um resumo toda segunda e um aviso quando o dinheiro está acabando ou quando um banco para de mandar os lançamentos.';
+
+/** quantas perguntas e respostas ficam na memória da conversa */
+const TURNS = 3;
+const FROM_BANK = 'Os lançamentos agora chegam sozinhos do banco, uma vez por dia. Não precisa me mandar.';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') { res.status(405).send('Method Not Allowed'); return; }
@@ -65,7 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (update.message.chat.type === 'private') await onMessage(update.message);
       else await onGroupMessage(update.message);
     } else if (update?.message?.photo?.length) {
-      if (update.message.chat.type === 'private') await onPhoto(update.message);
+      if (update.message.chat.type === 'private') await sendMessage(update.message.chat.id, FROM_BANK);
       else await onGroupPhoto(update.message);
     } else if (update?.callback_query) {
       const chatType = update.callback_query.message?.chat.type;
@@ -79,6 +81,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   res.status(200).json({ ok: true });
 }
+
+/** O Telegram recusa HTML torto e mais de 4.096 letras; o negrito que o modelo escapa em markdown vira negrito. */
+const replyHtml = (text: string): string => escapeHtml(text.slice(0, 3500)).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\*\*/g, '');
 
 // ---------------------------------------------------------------------------
 async function onMessage(msg: TgMessage) {
@@ -108,12 +113,8 @@ async function onMessage(msg: TgMessage) {
     return;
   }
 
-  if (text === '/desfazer') { await promptUndo(link, chatId); return; }
   if (text === '/resumo') { await sendPlan(link, chatId); return; }
   if (text === '/categorizar') { await startClassify(link, chatId); return; }
-
-  const todayISO = spDateISO(new Date());
-  const ctx = await buildWalletContext(link.wallet_id, todayISO);
 
   const pending = await takePending(link.id);
   if (pending?.kind === 'adjust_recurrence') {
@@ -122,67 +123,44 @@ async function onMessage(msg: TgMessage) {
       await adjustRecurrence(link, pending.payload as { recId: string; m: number; y: number }, bare, chatId);
       return;
     }
-    // A mensagem não é só um número — o usuário quis fazer outra coisa
-    // (ex.: lançar um gasto novo). Abandona o passo de ajuste e segue o fluxo
-    // normal com o texto original.
+    // não é só um número: a pessoa mudou de assunto, segue como pergunta
   }
 
-  if (pending?.kind === 'complement_tx') {
-    const entry = (pending.payload as { entry: BotEntry }).entry;
-    const acc = matchByName(text, ctx.contasParaLancar.map((a) => ({ id: a.id, name: a.nome })));
-    const cat = matchByName(text, ctx.categorias.map((c) => ({ id: c.id, name: c.nome })));
-    if (!acc && !cat) {
-      await setPending(link.id, 'complement_tx', { entry });
-      await sendMessage(chatId, 'Não achei essa conta/categoria na sua carteira. Tenta o nome como aparece no app (ex.: "Nubank", "Mercado").');
-      return;
-    }
-    await promptLancamento(link, chatId, {
-      ...entry,
-      accountId: acc?.id ?? entry.accountId,
-      categoryId: cat?.id ?? entry.categoryId,
-    });
+  const todayISO = spDateISO(new Date());
+  const turns = pending?.kind === 'conversa' ? (pending.payload as { turns: Turn[] }).turns : [];
+  const action = await interpret(text, await loadFinance(link.wallet_id, todayISO), turns);
+
+  if (action.intent === 'falhou') {
+    await sendMessage(chatId, 'Não consegui responder agora. Enquanto isso, o resumo do mês:');
+    await sendPlan(link, chatId);
     return;
   }
 
-  const action = await interpret(text, ctx);
-
   if (action.intent === 'reply') {
-    await sendMessage(chatId, escapeHtml(action.text));
+    await sendMessage(chatId, replyHtml(action.text));
+    await setPending(link.id, 'conversa', { turns: [...turns, { q: text, a: action.text }].slice(-TURNS) });
     return;
   }
 
   if (action.intent === 'pagar_fixo') {
     const bundle = await loadWalletBundle(link.wallet_id);
     const rec = bundle.recurrences.find((r) => r.id === action.recurrenceId);
-    if (!rec) { await sendMessage(chatId, 'Não achei esse fixo.'); return; }
+    if (!rec) { await sendMessage(chatId, 'Não achei essa conta fixa.'); return; }
     const { m, y } = isoParts(todayISO);
     const occ = await occurrenceTx(rec.id, m, y);
     const amount = action.amountCents ?? occ?.amount_cents ?? rec.amount_cents;
-    await markOccurrence(bundle, link.wallet_id, rec, m, y, amount, link.user_id, link.user_id, 'telegram', action.paidOnISO ?? todayISO);
+    try {
+      await markOccurrence(bundle, link.wallet_id, rec, m, y, amount, link.user_id, link.user_id, 'telegram', action.paidOnISO ?? todayISO);
+    } catch (e) {
+      // o mais comum: o Pix ainda não chegou do banco
+      await sendMessage(chatId, `❌ ${escapeHtml((e as Error).message)}`);
+      return;
+    }
     await setPending(link.id, 'adjust_recurrence', { recId: rec.id, m: m + 1, y });
     await sendMessage(chatId,
       `✅ <b>${escapeHtml(rec.description)}</b> ${rec.kind === 'income' ? 'recebido' : 'pago'} (${formatBRL(amount)}).\n` +
       'Veio outro valor? Toque em <b>Corrigir valor</b> ou responda só com o número.',
       [[{ text: '✏️ Corrigir valor', callback_data: `adj:${rec.id}:${m + 1}:${y}` }]]);
-    return;
-  }
-
-  if (action.intent === 'pagar_fatura') {
-    const bundle = await loadWalletBundle(link.wallet_id);
-    const card = bundle.accounts.find((a) => a.id === action.cardId);
-    const fromAcc = bundle.accounts.find((a) => a.id === action.fromAccountId);
-    if (!card || !fromAcc) { await sendMessage(chatId, 'Não achei esse cartão ou conta.'); return; }
-    const fatura = ctx.faturas.find((f) => f.cartaoId === action.cardId);
-    const pendingId = await setPending(link.id, 'pay_fatura', {
-      cardId: action.cardId, fromAccountId: action.fromAccountId, paidOnISO: action.paidOnISO,
-    });
-    await sendMessage(chatId,
-      `💳 Pagar a fatura do <b>${escapeHtml(card.name)}</b>${fatura ? ` (${fatura.aberto})` : ''} ` +
-      `com <b>${escapeHtml(fromAcc.name)}</b>?`,
-      [[
-        { text: '✅ Confirmar', callback_data: `ok:${pendingId}` },
-        { text: '✖️ Cancelar', callback_data: `no:${pendingId}` },
-      ]]);
     return;
   }
 
@@ -198,36 +176,6 @@ async function onMessage(msg: TgMessage) {
         { text: '✖️ Cancelar', callback_data: `no:${pendingId}` },
       ]]);
     return;
-  }
-
-  if (action.intent === 'desfazer') { await promptUndo(link, chatId); return; }
-
-  // lançamento
-  await promptLancamento(link, chatId, action.entry);
-}
-
-// ---------------------------------------------------------------------------
-async function onPhoto(msg: TgMessage) {
-  const chatId = msg.chat.id;
-  const link = await findLink('telegram', String(chatId));
-  if (!link) {
-    await sendMessage(chatId, 'Este chat não está conectado. Abra o app → Ajustes → Integrações → Conectar Telegram.');
-    return;
-  }
-  const photo = msg.photo?.at(-1); // maior resolução
-  if (!photo) return;
-
-  try {
-    const { base64, mediaType } = await downloadPhoto(photo.file_id);
-    const todayISO = spDateISO(new Date());
-    const ctx = await buildWalletContext(link.wallet_id, todayISO);
-    const action = await interpretImage(base64, mediaType, ctx, msg.caption);
-
-    if (action.intent === 'reply') { await sendMessage(chatId, escapeHtml(action.text)); return; }
-    if (action.intent === 'lancamento') { await promptLancamento(link, chatId, action.entry); return; }
-  } catch (e) {
-    console.error('[tg webhook] onPhoto', e);
-    await sendMessage(chatId, '❌ Não consegui processar essa foto. Tenta de novo ou manda o valor em texto.');
   }
 }
 
@@ -511,112 +459,6 @@ async function onGroupCallback(cq: TgCallbackQuery): Promise<void> {
   }
 }
 
-/**
- * Mostra o resumo de um lançamento (texto ou foto de comprovante) com
- * [Confirmar]/[Cancelar]. Se a conta ou a categoria não foram identificadas
- * (comum em foto de comprovante), oferece um botão pra completar por texto
- * antes de confirmar, em vez de só aceitar o palpite calado.
- */
-async function promptLancamento(link: ChatLink, chatId: number, e: BotEntry): Promise<void> {
-  const bundle = await loadWalletBundle(link.wallet_id);
-  const pendingId = await setPending(link.id, 'new_tx', { entry: e });
-  // mostra a MESMA conta que o insertEntry vai usar (conta citada, senão a 1ª
-  // de dinheiro) — receita nunca fica no cartão, mesmo que tenha vindo com um
-  // accountId de cartão (a IA às vezes chuta errado); nesse caso trata como
-  // "não identifiquei" pra avisar e deixar a pessoa corrigir.
-  const requestedAcc = e.accountId ? bundle.accounts.find((a) => a.id === e.accountId) : null;
-  const accountIdInvalid = e.kind === 'income' && requestedAcc?.kind === 'card';
-  const chosenAcc = (requestedAcc && !accountIdInvalid ? requestedAcc : null)
-    || bundle.accounts.find((a) => a.kind !== 'card' && !a.archived);
-  const accName = chosenAcc?.name ?? 'conta principal';
-  const catName = e.categoryId ? bundle.categories.find((c) => c.id === e.categoryId)?.name : null;
-  const tipo = e.kind === 'income' ? '📥 Entrada' : '🧾 Saída';
-  const extra = [
-    e.installments && e.installments > 1 ? `${e.installments}×` : null,
-    e.shared ? 'em conjunto' : null,
-  ].filter(Boolean).join(' · ');
-
-  const missingAcc = !e.accountId || accountIdInvalid;
-  const missingCat = !e.categoryId;
-  const warn = missingAcc ? `\n⚠️ Não identifiquei a conta — usei <b>${escapeHtml(accName)}</b>.` : '';
-
-  const buttons: InlineButton[][] = [[
-    { text: '✅ Confirmar', callback_data: `ok:${pendingId}` },
-    { text: '✖️ Cancelar', callback_data: `no:${pendingId}` },
-  ]];
-  if (missingAcc || missingCat) {
-    buttons.push([{ text: '✏️ Completar conta/categoria', callback_data: `comp:${pendingId}` }]);
-  }
-
-  await sendMessage(chatId,
-    `${tipo}\n<b>${escapeHtml(e.description)}</b> — <b>${formatBRL(e.amountCents)}</b>\n` +
-    `${escapeHtml(accName)} · ${e.dateISO}${catName ? ` · ${escapeHtml(catName)}` : ''}${extra ? ` · ${extra}` : ''}${warn}`,
-    buttons);
-}
-
-/** Agrupa itens em pares por linha, pro teclado inline do Telegram. */
-function pairUp(buttons: InlineButton[]): InlineButton[][] {
-  const rows: InlineButton[][] = [];
-  for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
-  return rows;
-}
-
-/**
- * Mostra botões pra escolher a conta (se faltar) ou a categoria (se a conta
- * já estiver definida mas a categoria não) — evita depender só do texto
- * livre, que fica ambíguo quando duas contas têm nome parecido.
- */
-async function promptComplementPicker(link: ChatLink, chatId: number, entry: BotEntry): Promise<void> {
-  await setPending(link.id, 'complement_tx', { entry });
-  const bundle = await loadWalletBundle(link.wallet_id);
-
-  if (!entry.accountId) {
-    // receita não pode ir pro cartão (não existe "receber na fatura")
-    const accounts = bundle.accounts.filter((a) => !a.archived && (entry.kind !== 'income' || a.kind !== 'card'));
-    if (accounts.length > 0) {
-      await sendMessage(chatId, '🏦 Qual conta? (ou responda com o nome)',
-        pairUp(accounts.map((a) => ({ text: a.name, callback_data: `accsel:${a.id}` }))));
-      return;
-    }
-  }
-
-  const categories = bundle.categories.filter((c) => c.kind === entry.kind);
-  if (!entry.categoryId && categories.length > 0) {
-    await sendMessage(chatId, '🏷️ Qual categoria? (ou responda com o nome, ou toque em Confirmar sem categoria)',
-      pairUp(categories.map((c) => ({ text: c.name, callback_data: `catsel:${c.id}` }))));
-    return;
-  }
-
-  await promptLancamento(link, chatId, entry);
-}
-
-/** Acha, entre `items`, o de nome mais específico (mais longo) citado em `text`. */
-function matchByName<T extends { id: string; name: string }>(text: string, items: T[]): T | null {
-  const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-  const words = (s: string) => norm(s).split(/[^a-z0-9]+/).filter(Boolean);
-  const t = norm(text);
-  const tWords = new Set(words(text));
-
-  const scored = items
-    .filter((it) => it.name)
-    .map((it) => {
-      const nameNorm = norm(it.name);
-      // "Nubank" digitado deve achar a conta "Nubank Ellen" (e vice-versa) —
-      // por isso confere as duas direções, não só texto-contém-nome.
-      const fullMatch = t.includes(nameNorm) || nameNorm.includes(t);
-      const wordHits = words(it.name).filter((w) => tWords.has(w)).length;
-      return { it, fullMatch, wordHits };
-    })
-    .filter((s) => s.fullMatch || s.wordHits > 0)
-    .sort((a, b) => {
-      if (a.fullMatch !== b.fullMatch) return a.fullMatch ? -1 : 1;
-      if (b.wordHits !== a.wordHits) return b.wordHits - a.wordHits;
-      return b.it.name.length - a.it.name.length;
-    });
-
-  return scored[0]?.it ?? null;
-}
-
 // ---------------------------------------------------------------------------
 async function onCallback(cq: TgCallbackQuery) {
   const chatId = cq.message?.chat.id;
@@ -641,33 +483,8 @@ async function onCallback(cq: TgCallbackQuery) {
     if (!p) { await answerCallback(cq.id, 'Esse pedido expirou.'); return; }
 
     try {
-      if (p.kind === 'new_tx') {
-        const entry = (p.payload as { entry: Parameters<typeof insertEntry>[3] }).entry;
-        const bundle = await loadWalletBundle(link.wallet_id);
-        const r = await insertEntry(bundle, link.wallet_id, link.user_id, entry, 'telegram');
-        if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
-        await answerCallback(cq.id, 'Lançado ✅');
-        await sendMessage(chatId,
-          `✅ Lançado: <b>${escapeHtml(entry.description)}</b> — ${formatBRL(entry.amountCents)} · ${escapeHtml(r.accountName)}` +
-          (r.parts > 1 ? ` em ${r.parts}×` : '') + (r.onCard && entry.kind !== 'income' ? ' (na fatura)' : ''));
-        return;
-      }
-
-      if (p.kind === 'pay_fatura') {
-        const { cardId, fromAccountId, paidOnISO } = p.payload as { cardId: string; fromAccountId: string; paidOnISO: string | null };
-        const bundle = await loadWalletBundle(link.wallet_id);
-        const card = bundle.accounts.find((acc) => acc.id === cardId);
-        const dateISO = paidOnISO ?? spDateISO(new Date());
-        const { m, y } = isoParts(dateISO);
-        await payInvoice(link.wallet_id, cardId, card?.name ?? 'cartão', fromAccountId, m, y, dateISO, link.user_id, link.user_id);
-        if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
-        await answerCallback(cq.id, 'Fatura paga ✅');
-        await sendMessage(chatId, `✅ Fatura do <b>${escapeHtml(card?.name ?? 'cartão')}</b> paga.`);
-        return;
-      }
-
       if (p.kind === 'criar_fixo') {
-        const f = (p.payload as { fixo: import('../_lib/brain.js').BotFixo }).fixo;
+        const f = (p.payload as { fixo: BotFixo }).fixo;
         const { y, m } = isoParts(spDateISO(new Date()));
         await createRecurrence(link.wallet_id, {
           description: f.description, kind: f.kind, amountCents: f.amountCents, day: f.day,
@@ -676,15 +493,6 @@ async function onCallback(cq: TgCallbackQuery) {
         if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
         await answerCallback(cq.id, 'Fixo criado ✅');
         await sendMessage(chatId, `✅ Fixo <b>${escapeHtml(f.description)}</b> criado — ${formatBRL(f.amountCents)}.`);
-        return;
-      }
-
-      if (p.kind === 'undo_tx') {
-        const { txId, description, amountCents } = p.payload as { txId: string; description: string; amountCents: number };
-        await deleteEntry(link.wallet_id, txId);
-        if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
-        await answerCallback(cq.id, 'Apagado ✅');
-        await sendMessage(chatId, `🗑️ Apagado: <b>${escapeHtml(description)}</b> — ${formatBRL(amountCents)}.`);
         return;
       }
 
@@ -735,35 +543,6 @@ async function onCallback(cq: TgCallbackQuery) {
     await setPending(link.id, 'adjust_recurrence', { recId: a1, m: Number(a2), y: Number(a3) });
     await answerCallback(cq.id, 'Manda o valor');
     await sendMessage(chatId, 'Qual o valor real? Responda só com o número (ex.: <code>243,10</code>).');
-    return;
-  }
-
-  if (action === 'comp' && a1) {
-    const p = await takePending(link.id, a1);
-    if (!p || p.kind !== 'new_tx') { await answerCallback(cq.id, 'Esse pedido expirou.'); return; }
-    if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
-    await answerCallback(cq.id);
-    await promptComplementPicker(link, chatId, (p.payload as { entry: BotEntry }).entry);
-    return;
-  }
-
-  if (action === 'accsel' && a1) {
-    const p = await takePending(link.id);
-    if (!p || p.kind !== 'complement_tx') { await answerCallback(cq.id, 'Esse pedido expirou.'); return; }
-    const entry = { ...(p.payload as { entry: BotEntry }).entry, accountId: a1 };
-    if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
-    await answerCallback(cq.id, 'Conta escolhida ✅');
-    await promptComplementPicker(link, chatId, entry);
-    return;
-  }
-
-  if (action === 'catsel' && a1) {
-    const p = await takePending(link.id);
-    if (!p || p.kind !== 'complement_tx') { await answerCallback(cq.id, 'Esse pedido expirou.'); return; }
-    const entry = { ...(p.payload as { entry: BotEntry }).entry, categoryId: a1 };
-    if (msgId) await clearButtons(chatId, msgId).catch(() => undefined);
-    await answerCallback(cq.id, 'Categoria escolhida ✅');
-    await promptLancamento(link, chatId, entry);
     return;
   }
 
@@ -824,21 +603,6 @@ async function answerClassify(link: ChatLink, cq: TgCallbackQuery, chatId: numbe
     await answerCallback(cq.id, 'Erro').catch(() => undefined);
     await sendMessage(chatId, `❌ ${escapeHtml((e as Error).message)}`);
   }
-}
-
-/** Acha o último lançamento desta pessoa e pergunta se é pra apagar. Usado por /desfazer e pelo intent "desfazer". */
-async function promptUndo(link: ChatLink, chatId: number): Promise<void> {
-  const tx = await lastTransaction(link.wallet_id, link.user_id);
-  if (!tx) { await sendMessage(chatId, 'Não achei nenhum lançamento seu recente pra desfazer.'); return; }
-  const pendingId = await setPending(link.id, 'undo_tx', {
-    txId: tx.id, description: tx.description || (tx.kind === 'income' ? 'Entrada' : 'Saída'), amountCents: tx.amount_cents,
-  });
-  await sendMessage(chatId,
-    `🗑️ Apagar <b>${escapeHtml(tx.description || '—')}</b> — ${formatBRL(tx.amount_cents)} (${tx.date})?`,
-    [[
-      { text: '✅ Sim, apagar', callback_data: `ok:${pendingId}` },
-      { text: '✖️ Cancelar', callback_data: `no:${pendingId}` },
-    ]]);
 }
 
 /**

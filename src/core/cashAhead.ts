@@ -2,6 +2,7 @@ import { addDaysISO, isoParts } from '@/lib/dates';
 import { accountLabel } from './banks';
 import { cards, cashBalanceCents } from './balances';
 import { computeInvoiceView } from './invoices';
+import { txName } from './names';
 import { heldCents } from './othersBalance';
 import { recurrenceOccurrences } from './recurrences';
 import type { FinanceData, InvoiceView } from './types';
@@ -79,7 +80,7 @@ export function cashPath(d: FinanceData, until: string): { startCents: number; h
     if (t.status !== 'pending' || t.kind !== 'expense' || t.recurrenceId || cardIds.has(t.accountId) || t.date < d.today) continue;
     add({
       source: 'scheduled', id: t.id, month: t.refMonth - 1, year: t.refYear,
-      label: t.description || 'Débito agendado', dateISO: t.date, cents: -t.amountCents,
+      label: t.description || t.note ? txName(t) : 'Débito agendado', dateISO: t.date, cents: -t.amountCents,
     });
   }
   // no mesmo dia a conta sai antes: é o cenário seguro

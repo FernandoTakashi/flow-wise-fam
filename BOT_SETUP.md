@@ -7,21 +7,17 @@ Implementa:
 - **Lembretes diários** (Vercel Cron, 08:00 BRT): toda conta fixa de saída vencendo/
   atrasada e não paga chega no Telegram com botão **[Paguei]** (um lembrete por conta
   por dia).
-- **Cérebro Haiku** (`api/_lib/brain.ts`): toda mensagem passa pelo Claude Haiku com um
-  retrato da carteira (`api/_lib/context.ts` — saldos, resumo do mês, fixos em aberto,
-  faturas, últimos lançamentos). Ele decide:
-  - **lançar** ("ifood 42,90 crédito nubank", "tv 3000 em 10x nubank", "mercado 120 dividido")
-    → resumo → **[Confirmar]**;
-  - **responder** ("qual meu saldo?", "quanto falta pagar?", "quando vence a fatura?");
-  - **marcar fixo pago** ("paguei o aluguel");
-  - **pagar fatura de cartão** ("paguei a fatura do nubank") → resumo → **[Confirmar]**;
-  - **cadastrar um fixo novo** ("cadastra academia 89,90 todo dia 10") → resumo → **[Confirmar]**;
-  - **desfazer o último lançamento** ("desfaz", "cancela isso", ou `/desfazer`) → **[Sim, apagar]**;
-  - **ler foto de comprovante** (PIX, cartão, boleto) — a pessoa manda a foto, o Haiku lê o valor/
-    estabelecimento/data direto da imagem → resumo → **[Confirmar]**. Sem `ANTHROPIC_API_KEY` não dá
-    pra ler foto (não tem fallback de regex pra imagem).
-  Sem `ANTHROPIC_API_KEY` o texto cai num regex simples só para lançamento. Custo Haiku ≈ US$0,002/mensagem
-  (foto custa um pouco mais que texto, ainda assim frações de centavo).
+- **Aviso do banco** (`api/_lib/bankHealth.ts`): na mesma rotina, avisa quando um banco parou de
+  mandar os lançamentos, quando a autorização ou a chave da Pluggy está a 15 dias de vencer, ou
+  quando a chave foi recusada. Enquanto não resolver, repete uma vez por semana.
+- **Cérebro Haiku** (`api/_lib/brain.ts`): na conversa particular, o Claude Haiku recebe um retrato
+  da carteira (`api/_lib/context.ts`) e três ferramentas (`api/_lib/ask.ts`):
+  - **buscar lançamentos** por período, nome, categoria, conta ou pessoa ("quanto foi de Uber desde
+    novembro?"). Quem soma é o código, com as mesmas regras das telas; o modelo só escolhe a busca;
+  - **marcar conta fixa paga** ("paguei o aluguel");
+  - **cadastrar uma conta fixa** ("cadastra academia 89,90 todo dia 10") → **[Confirmar]**.
+  Ele lembra das 3 últimas perguntas por uma hora. Nada é lançado por aqui: os lançamentos vêm do
+  banco. Sem `ANTHROPIC_API_KEY`, ou com o Claude fora do ar, responde com o resumo do mês.
 
 Arquitetura: `api/` (Vercel Functions) + `api/cron/reminders.ts` (Vercel Cron) +
 `supabase/migrations/20260908000001_bot_autopay_reminders.sql`. Sem servidor dedicado.
@@ -62,7 +58,7 @@ No painel da Vercel → Project → Settings → Environment Variables (todas em
 | `VITE_TELEGRAM_BOT_USERNAME` | `MinhaGranaBot` (sem @) |
 | `SUPABASE_URL` | mesma URL do `VITE_SUPABASE_URL` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API → `service_role` (secreta!) |
-| `ANTHROPIC_API_KEY` | opcional — sem ela o parser usa regex |
+| `ANTHROPIC_API_KEY` | opcional — sem ela o bot responde só com o resumo do mês |
 | `TELEGRAM_BOT_TOKEN` | token do BotFather |
 | `TELEGRAM_BOT_USERNAME` | `MinhaGranaBot` |
 | `TELEGRAM_WEBHOOK_SECRET` | string aleatória longa (ex.: `openssl rand -hex 24`) |
@@ -100,7 +96,7 @@ da geração do link.
 
 ## 7. Testar
 
-- **Lançamento:** mande `mercado 87,50` para o bot → confirmar → aparece em Saídas.
+- **Pergunta:** mande `quanto gastei com mercado este mês?` → o valor é o mesmo do app.
 - **Lembrete:** cadastre um fixo de saída com vencimento hoje ou no passado e force o cron:
   ```
   https://SEU-APP.vercel.app/api/cron/reminders?key=<CRON_SECRET>
@@ -113,6 +109,5 @@ da geração do link.
 - O lembrete olha só a ocorrência do **mês corrente** — uma conta que virou o mês
   sem pagar não é re-cobrada pelo bot (continua visível no Dashboard).
 - Vercel Hobby: cron **1×/dia**, com possível atraso de alguns minutos.
-- `[Editar]` no resumo de lançamento não existe: se o parse errou, é só mandar de novo.
 - WhatsApp: o código tem um adaptador de canal (`api/_lib/telegram.ts`), mas o WhatsApp
   Cloud API ainda não está plugado (exige conta Meta Business + template aprovado).

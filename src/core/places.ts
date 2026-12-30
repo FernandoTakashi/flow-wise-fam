@@ -2,10 +2,11 @@
 // o que eram: os que caíram em "Outros" (ou em nada) sem ninguém ter escolhido.
 import { merchantName } from '@/lib/merchant';
 import type { Category, Transaction } from '@/types';
+import { givenName, txName } from './names';
 import { spendTx } from './spending';
 import type { FinanceData, UUID } from './types';
 
-const plain = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const plain = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // "Transferência enviada pelo Pix" não diz pra quem foi: cada uma é um caso
 const GENERIC = new Set(('pix transferencia enviado enviada recebido recebida pelo pela pagamento de do da com em para qr code '
@@ -23,9 +24,10 @@ export interface PlaceSpend { key: string; name: string; count: number; cents: n
 export function topPlaces(list: Transaction[]): PlaceSpend[] {
   const by = new Map<string, PlaceSpend>();
   for (const t of list) {
-    const key = placeKey(t.description);
+    // com nome dado pela pessoa, vale o nome: ela separou esta compra das outras do lugar
+    const key = placeKey(givenName(t) ?? t.description);
     if (!key) continue;
-    const p = by.get(key) ?? { key, name: merchantName(t.description), count: 0, cents: 0, categoryId: t.categoryId ?? null };
+    const p = by.get(key) ?? { key, name: txName(t), count: 0, cents: 0, categoryId: t.categoryId ?? null };
     // estorno abate o valor, mas não é uma compra a mais
     by.set(key, { ...p, count: p.count + (t.amountCents > 0 ? 1 : 0), cents: p.cents + t.amountCents });
   }
@@ -52,7 +54,10 @@ const HINTS: [RegExp, string[]][] = [
   [/farm|drog|medic|clinic|hospital|odonto|dentist|laborat|psic/, ['Saúde']],
   [/mercad|hortifr|sacolao|acougue|atacad|feira/, ['Mercado', 'Alimentação']],
   [/restaur|lanch|pizz|burg|padar|confeit|cafe|bar\b|food|sushi|acai|sorvet|churras|delivery|doceria/, ['Restaurante', 'Alimentação']],
-  [/posto|uber|taxi|estacion|parking|pedagio|combust|onibus|metro\b|auto ?pec|oficina/, ['Transporte']],
+  [/posto|combust|gasolin/, ['Combustível', 'Transporte']],
+  [/estacion|\bpark/, ['Estacionamento', 'Transporte']],
+  [/uber|taxi/, ['Uber', 'Transporte']],
+  [/pedagio|onibus|metro\b|auto ?pec|oficina/, ['Transporte']],
   [/loteria|cinema|ingress|teatro|show|game|steam|parque|\bclube|buteco|festa/, ['Lazer']],
   [/escola|curso|faculd|livrar|papelar/, ['Educação']],
   [/present|flori/, ['Presentes']],
@@ -89,7 +94,7 @@ export function looseSpending(d: FinanceData, month: number, year: number): Loos
   for (const t of loose) {
     const place = placeKey(t.description);
     const key = place ?? t.id;
-    const g = groups.get(key) ?? { key, name: merchantName(t.description), txs: [], ids: [], cents: 0, guess: guessFor(place) };
+    const g = groups.get(key) ?? { key, name: txName(t), txs: [], ids: [], cents: 0, guess: guessFor(place) };
     g.ids.push(t.id);
     if (t.refMonth === month + 1 && t.refYear === year) { g.txs.push(t); g.cents += t.amountCents; }
     groups.set(key, g);

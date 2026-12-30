@@ -4,8 +4,9 @@
 // via notification_log (um lembrete por conta por dia).
 import { admin } from './supabaseAdmin.js';
 import { escapeHtml, sendMessage, type InlineButton } from './telegram.js';
+import { bankWarning } from './bankHealth.js';
 import { insightsFor } from './insights.js';
-import type { BotMessage } from './plan.js';
+import { loadFinance, type BotMessage } from './plan.js';
 import { loadWalletBundle, occurrenceTx, type RecurrenceRow } from './finance.js';
 import { dayOfMonthISO, isoParts, recurrenceDueISO, formatBRL } from './shared.js';
 
@@ -40,7 +41,8 @@ function inWindow(r: RecurrenceRow, mStart: string, mEnd: string, m: number, y: 
   return true;
 }
 
-export async function runReminders(todayISO: string): Promise<RunSummary> {
+/** `refused`: conexões de banco em que a Pluggy recusou o acesso na leitura de hoje. */
+export async function runReminders(todayISO: string, refused: ReadonlySet<string> = new Set()): Promise<RunSummary> {
   const db = admin();
   const summary: RunSummary = { walletsChecked: 0, messagesSent: 0, lembretes: 0, avisos: 0, erros: [] };
 
@@ -77,11 +79,14 @@ export async function runReminders(todayISO: string): Promise<RunSummary> {
       const bundle = await loadWalletBundle(walletId);
       const expenses = bundle.recurrences.filter((r) => r.kind === 'expense' && inWindow(r, mStart, mEnd, m, y));
 
+      const cardIds = new Set(bundle.accounts.filter((a) => a.kind === 'card').map((a) => a.id));
       const due: { rec: RecurrenceRow; amount: number }[] = [];
 
       for (const rec of expenses) {
         const dueISO = recurrenceDueISO(y, m, rec.day);
         if (dueISO > todayISO) continue;                       // ainda não venceu
+        // gasto lançado antes do banco: avisa só no dia, e no cartão não há o que pagar
+        if (rec.end_date && rec.end_date === rec.start_date && !rec.installments_total && (dueISO !== todayISO || cardIds.has(rec.account_id ?? ''))) continue;
         const occ = await occurrenceTx(rec.id, m, y);
         if (occ && occ.status === 'cleared') continue;         // já pago
         if (await loggedToday(rec.id, refMonth, y, todayISO)) continue;
@@ -110,6 +115,13 @@ export async function runReminders(todayISO: string): Promise<RunSummary> {
     }
 
     // à parte: uma falha aqui não pode levar junto o lembrete das contas
+    try {
+      const warning = await bankWarning(db, walletId, await loadFinance(walletId, todayISO), refused);
+      if (warning) { await send(warning); summary.avisos += 1; }
+    } catch (e) {
+      summary.erros.push(`bancos ${walletId}: ${(e as Error).message}`);
+    }
+
     try {
       for (const message of await insightsFor(db, walletId, todayISO)) {
         await send(message);

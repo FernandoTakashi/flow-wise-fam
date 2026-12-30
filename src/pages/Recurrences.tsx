@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
+import { isOnce } from '@/core';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EndFixo } from '@/components/EndFixo';
 import { Field } from '@/components/Field';
@@ -66,7 +67,7 @@ export default function Recurrences() {
 
   const current = today.slice(0, 7) === `${year}-${String(month + 1).padStart(2, '0')}`;
   const { bills, incomes, groups } = useMemo(() => {
-    const of = (m: number, y: number): FixoRef[] => recurrenceOccurrences(m, y).map((occ) => ({ occ, month: m, year: y }));
+    const of = (m: number, y: number): FixoRef[] => recurrenceOccurrences(m, y).filter((o) => !isOnce(o.recurrence)).map((occ) => ({ occ, month: m, year: y }));
     const all = of(month, year).sort((x, y) => x.occ.dueDateISO.localeCompare(y.occ.dueDateISO));
     const kind = (k: CategoryKind) => all.filter((f) => f.occ.recurrence.kind === k);
     const soon = addDaysISO(today, SOON_DAYS);
@@ -140,7 +141,7 @@ function Ended() {
   const { busy, run } = useRun();
   const { y, m } = isoParts(today);
   const monthEnd = dayOfMonthISO(y, m, 31);
-  const list = recurrences.filter((r) => r.active && r.endDate && r.endDate <= monthEnd).sort((a, b) => b.endDate!.localeCompare(a.endDate!));
+  const list = recurrences.filter((r) => r.active && !isOnce(r) && r.endDate && r.endDate <= monthEnd).sort((a, b) => b.endDate!.localeCompare(a.endDate!));
   if (list.length === 0) return null;
   return (
     <section>

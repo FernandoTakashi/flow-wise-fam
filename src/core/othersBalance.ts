@@ -58,6 +58,8 @@ export interface OtherBalance {
   cardIds: UUID[];
   /** do mais novo pro mais antigo */
   entries: OtherEntry[];
+  /** débito e Pix dela de antes do dia combinado: não estão no saldo */
+  before: OtherEntry[];
 }
 
 /** O saldo com cada pessoa, contando do dia combinado em diante. Fatura entra assim que começa a receber compras. */
@@ -104,18 +106,33 @@ export function othersBalances(d: FinanceData): OtherBalance[] {
         }
       }
     }
+    const before: OtherEntry[] = [];
     for (const t of d.transactions) {
       const theirs = part(t);
       const account = accountOf.get(t.accountId);
       // na conta vale quando o dinheiro se moveu
-      if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.kind === 'card' || t.date < person.since || t.status !== 'cleared' || t.date > d.today) continue;
-      entries.push({ key: t.id, kind: 'tx', id: t.id, dateISO: t.date, cents: t.kind === 'income' ? theirs.cents : -theirs.cents, tx: t });
+      if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.kind === 'card' || t.status !== 'cleared' || t.date > d.today) continue;
+      (t.date < person.since ? before : entries).push({ key: t.id, kind: 'tx', id: t.id, dateISO: t.date, cents: t.kind === 'income' ? theirs.cents : -theirs.cents, tx: t });
     }
-    entries.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+    for (const list of [entries, before]) list.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
     // veio antes de tudo
     if (person.openingCents) entries.push({ key: 'comeco', kind: 'opening', id: person.id, dateISO: person.since, cents: person.openingCents });
-    return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries };
+    return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries, before };
   });
+}
+
+/**
+ * Põe no saldo lançamentos de antes do dia combinado. A conta passa a começar no mais antigo
+ * deles, e o saldo do começo absorve o que mais entrar junto: só muda o que foi escolhido.
+ */
+export function countEarlier(d: FinanceData, personId: UUID, keys: string[]): { since: string; openingCents: number } | null {
+  const now = othersBalances(d).find((b) => b.person.id === personId);
+  const chosen = now?.before.filter((e) => keys.includes(e.key)) ?? [];
+  if (!now || chosen.length === 0) return null;
+  const since = chosen.reduce((min, e) => (e.dateISO < min ? e.dateISO : min), now.person.since);
+  const moved = othersBalances({ ...d, otherPeople: d.otherPeople!.map((p) => (p.id === personId ? { ...p, since } : p)) }).find((b) => b.person.id === personId)!;
+  const wanted = now.cents + chosen.reduce((s, e) => s + e.cents, 0);
+  return { since, openingCents: now.person.openingCents + wanted - moved.cents };
 }
 
 /** Dinheiro que está nas nossas contas mas é de outra pessoa. */

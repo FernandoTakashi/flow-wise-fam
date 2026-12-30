@@ -74,3 +74,28 @@ describe('nextCategory', () => {
     expect(nextCategory(m, null, l, categories)).toBe('Alimentação');
   });
 });
+
+describe('categoria separada depois', () => {
+  const cat = (name: string) => ({ id: name, name, kind: 'expense', archived: false });
+  const before = [cat('Transporte'), cat('Compras')] as typeof categories;
+  const after = [...before, cat('Combustível'), cat('Estacionamento'), cat('Uber')] as typeof categories;
+  const m = (pluggyCategoryId: string) => ({ kind: 'expense', description: 'PARK CENTRO', date: '2026-12-10', pluggyCategoryId });
+  const row = (category_id: string, p = {}) => ({ category_id, category_user_at: null, recurrence_id: null, ...p });
+  const none = learnCategories([]);
+
+  it('sem a categoria nova, tudo segue em Transporte', () => {
+    for (const code of ['19010000', '19050001', '19050002', '19050003', '19020000']) expect(nextCategory(m(code), null, none, before)).toBe('Transporte');
+  });
+  it('com ela, o antigo sai de Transporte; metrô e pedágio ficam', () => {
+    expect(nextCategory(m('19050002'), row('Transporte'), none, after)).toBe('Estacionamento');
+    expect(nextCategory(m('19050001'), row('Transporte'), none, after)).toBe('Combustível');
+    expect(nextCategory(m('19010000'), row('Transporte'), none, after)).toBe('Uber');
+    expect(nextCategory(m('19020000'), row('Transporte'), none, after)).toBeUndefined();
+    expect(nextCategory(m('19050003'), row('Transporte'), none, after)).toBeUndefined();
+  });
+  it('não mexe no que a pessoa escolheu, no que veio de fixo nem no que está em outra categoria', () => {
+    expect(nextCategory(m('19050002'), row('Transporte', { category_user_at: '2026-12-11T00:00:00Z' }), none, after)).toBeUndefined();
+    expect(nextCategory(m('19050002'), row('Transporte', { recurrence_id: 'r' }), none, after)).toBeUndefined();
+    expect(nextCategory(m('19050002'), row('Compras'), none, after)).toBeUndefined();
+  });
+});

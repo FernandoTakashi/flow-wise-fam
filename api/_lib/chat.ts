@@ -54,7 +54,7 @@ export async function redeemToken(
 
 export interface Pending {
   id: string;
-  kind: 'new_tx' | 'adjust_recurrence' | 'pay_fatura' | 'criar_fixo' | 'undo_tx' | 'complement_tx';
+  kind: 'adjust_recurrence' | 'criar_fixo' | 'conversa';
   payload: Record<string, unknown>;
 }
 

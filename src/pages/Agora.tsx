@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFinance } from '@/contexts/FinanceContext';
-import { bankKey, type CashEvent } from '@/core';
+import { bankKey, isOnce, type CashEvent } from '@/core';
 import { BalancePath } from '@/components/agora/BalancePath';
 import { AccountTiles } from '@/components/bank/AccountTiles';
 import { CardWallet } from '@/components/bank/CardWallet';
@@ -18,7 +18,6 @@ import { H2, Row } from '@/components/Row';
 import { Button } from '@/components/ui/button';
 import { balancePoints } from '@/lib/balanceCurve';
 import { formatDayMonthShort } from '@/lib/dates';
-import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
@@ -57,7 +56,8 @@ export default function Agora() {
     } else navigate(`/extrato?lancamento=${e.id}`);
   };
   const when = (e: CashEvent) => {
-    const verb = e.late ? (e.cents > 0 ? 'era pra entrar' : 'venceu') : e.cents > 0 ? 'entra' : e.source === 'scheduled' ? 'agendado,' : 'vence';
+    const rec = e.source === 'fixo' ? recurrences.find((r) => r.id === e.id) : undefined;
+    const verb = rec && isOnce(rec) ? (e.late ? 'era para sair' : 'sai') : e.late ? (e.cents > 0 ? 'era pra entrar' : 'venceu') : e.cents > 0 ? 'entra' : e.source === 'scheduled' ? 'agendado,' : 'vence';
     // aqui a fatura já soma os fixos que ainda caem nela; no cartão aparece só o que entrou
     const invoice = e.source === 'invoice' ? invoiceView(e.id, e.month, e.year) : null;
     return `${verb} ${fixoWhen(e.dateISO, today)}, ${formatDayMonthShort(e.dateISO)}${invoice && invoice.projectedCents > invoice.postedCents ? ', com os fixos' : ''}`;
@@ -66,12 +66,11 @@ export default function Agora() {
   // dia escolhido na curva: o topo da tela passa a contar a história daquele dia
   const day = picked === null ? null : points[picked];
   const shown = day ? day.cents : freeCents;
-  const nameOf = (e: CashEvent) => (e.source === 'scheduled' ? merchantName(e.label) : e.label);
   const dayText = (list: CashEvent[]) => {
     if (list.length === 0) return heldCents > 0 ? `O que está nas contas, sem os ${formatBRL(heldCents)} que são de outra pessoa.` : 'O que está nas contas neste momento.';
     const sum = list.reduce((a, e) => a + e.cents, 0);
     const big = [...list].sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents))[0];
-    return `${sum < 0 ? 'Sai' : 'Entra'} ${formatBRL(Math.abs(sum))}: ${nameOf(big)}${list.length > 1 ? ` e mais ${list.length - 1}` : ''}.`;
+    return `${sum < 0 ? 'Sai' : 'Entra'} ${formatBRL(Math.abs(sum))}: ${big.label}${list.length > 1 ? ` e mais ${list.length - 1}` : ''}.`;
   };
 
   return (
@@ -97,7 +96,7 @@ export default function Agora() {
               const card = e.source === 'invoice' ? cards.find((c) => c.id === e.id) : undefined;
               const rec = e.source === 'fixo' ? recurrences.find((r) => r.id === e.id) : undefined;
               return (
-                <Row key={e.key} bank={card ? bankKey(card) : undefined} card={!!card} badge={rec && <FixoIcon rec={rec} />} name={nameOf(e)}
+                <Row key={e.key} bank={card ? bankKey(card) : undefined} card={!!card} badge={rec && <FixoIcon rec={rec} />} name={e.label}
                   sub={when(e)} late={e.late} tone={e.cents > 0 ? 'in' : undefined}
                   value={`${e.cents > 0 ? '+ ' : ''}${formatBRL(Math.abs(e.cents))}`} onClick={() => open(e)} />
               );

@@ -49,3 +49,24 @@ describe('débito que o banco já agendou', () => {
     expect(tables.transactions.map((t) => t.recurrence_id)).toEqual(['tel', null]);
   });
 });
+
+describe('gasto lançado antes, quando o banco registra', () => {
+  it('vira o do banco com a categoria dita, sem regra pros próximos e sem ligar de novo', async () => {
+    const tx = (id: string, date: string) => ({
+      id, wallet_id: 'w', source: 'import', recurrence_id: null, recurrence_unlinked_at: null, date, kind: 'expense', description: 'PIX ENVIADO CLINICA EXEMPLO',
+      amount_cents: 20000, account_id: 'c', installment_no: null, installment_of: null, category_id: null, category_user_at: null, accounts: { kind: 'checking' }, status: 'cleared',
+    });
+    const tables: Record<string, Record<string, unknown>[]> = {
+      recurrences: [{
+        id: 'o', wallet_id: 'w', active: true, kind: 'expense', description: 'Dentista', account_id: 'c', category_id: 'saude', day: 30, start_date: '2026-12-30',
+        end_date: '2026-12-30', amount_cents: 20000, shared: false, match_text: null, installments_total: null, installments_done: 0,
+      }],
+      bank_accounts: [{ wallet_id: 'w', account_id: 'c', import_from: '2026-11-01' }],
+      transactions: [tx('antigo', '2026-12-12'), tx('certo', '2026-12-31')],
+    };
+    expect(await autoLinkRecurrences(fakeDb(tables), 'w', '2026-12-31')).toBe(1);
+    expect(tables.transactions.map((t) => [t.recurrence_id, t.category_id])).toEqual([[null, null], ['o', 'saude']]);
+    expect(tables.recurrences[0].match_text).toBeNull();
+    expect(await autoLinkRecurrences(fakeDb(tables), 'w', '2026-12-31')).toBe(0);
+  });
+});

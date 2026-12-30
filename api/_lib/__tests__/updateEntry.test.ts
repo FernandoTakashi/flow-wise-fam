@@ -4,6 +4,7 @@ import { fakeDb, type Row } from './fakeDb.js';
 let tables: Record<string, Row[]>;
 vi.mock('../supabaseAdmin.js', () => ({ admin: () => fakeDb(tables) }));
 const { updateEntry } = await import('../finance.js');
+const { adoptBills, billsFor } = await import('../moveCategory.js');
 
 const parcel = (no: number, refMonth: number, o: Row = {}): Row => ({
   id: `p${no}`, wallet_id: 'w', account_id: 'k', kind: 'expense', amount_cents: 10000, date: '2026-06-10', source: 'import', description: `SOFA 0${no}/03`,
@@ -55,4 +56,32 @@ it('mudar a categoria de uma parcela adiantada não a tira do mês em que o dinh
 it('a devolução que veio do banco no cartão aceita categoria', async () => {
   await save('dev', { categoryId: 'c2' });
   expect(of('dev').category_id).toBe('c2');
+});
+
+describe('nome do lançamento', () => {
+  it('vai pras outras parcelas da compra, menos mês fechado, e volta', async () => {
+    await save('p2', { note: '  Sofá da sala ' });
+    expect(['p1', 'p2', 'p3', 'outra', 'dev'].map((id) => of(id).note ?? null)).toEqual([null, 'Sofá da sala', 'Sofá da sala', null, null]);
+    expect(of('p2').description).toBe('SOFA 02/03');
+    await save('p3', { note: null });
+    expect([of('p2').note, of('p3').note]).toEqual([null, null]);
+  });
+});
+
+describe('categoria nova do carro', () => {
+  it('traz as contas fixas dela e o que o banco já ligou, sem mexer no escolhido à mão', async () => {
+    tables.categories = [{ id: 'tr', wallet_id: 'w', kind: 'expense', name: 'Transporte' }, { id: 'fc', wallet_id: 'w', kind: 'expense', name: 'Financiamento do carro' }];
+    const rec = (id: string, description: string, category_id = 'tr') => ({ id, wallet_id: 'w', kind: 'expense', description, category_id });
+    tables.recurrences = [rec('r1', 'Financiamento Carro'), rec('r2', 'Seguro Carro'), rec('r3', 'Financiamento do carro velho', 'c')];
+    tables.transactions = [parcel(1, 6, { id: 'a', recurrence_id: 'r1', category_id: 'tr', category_user_at: null }), parcel(1, 6, { id: 'b', recurrence_id: 'r1', category_id: 'c2', category_user_at: 'x' }),
+      parcel(1, 5, { id: 'fechado', recurrence_id: 'r1', category_id: 'tr', category_user_at: null }), parcel(1, 6, { id: 's', recurrence_id: 'r2', category_id: 'tr', category_user_at: null })];
+    await adoptBills('w', 'fc', 'Financiamento do carro');
+    expect(tables.recurrences.map((r) => r.category_id)).toEqual(['fc', 'tr', 'c']);
+    expect(tables.transactions.map((t) => t.category_id)).toEqual(['fc', 'c2', 'tr', 'tr']);
+  });
+  it('reconhece estacionamento e combustível pelo nome da conta fixa', () => {
+    const bills = [{ id: '1', description: 'Estacionamento Prédio' }, { id: '2', description: 'Garagem' }, { id: '3', description: 'Aluguel' }];
+    expect(billsFor('Estacionamento', bills)).toEqual(['1', '2']);
+    expect(billsFor('Uber', bills)).toEqual([]);
+  });
 });

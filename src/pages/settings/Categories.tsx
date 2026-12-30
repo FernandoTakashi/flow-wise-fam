@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
+import { allTheirs } from '@/core';
 import { CategoryForm } from '@/components/CategoryForm';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { NavRow } from '@/components/ListRow';
@@ -8,21 +9,25 @@ import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { categoryIcon } from '@/hooks/use-category-icon';
 import { useLast } from '@/hooks/use-last';
+import { useRun } from '@/hooks/use-run';
 import { cn } from '@/lib/utils';
+import { missingCarCategories } from '@/lib/carCategories';
+import { apiFetch } from '@/lib/api';
 import type { Category, CategoryKind } from '@/types';
 
 const KINDS: [CategoryKind, string][] = [['expense', 'Saídas'], ['income', 'Entradas']];
 
 export function Categories() {
-  const { activeCategories, transactions, deleteCategory } = useFinance();
+  const { activeCategories, accounts, transactions, deleteCategory } = useFinance();
   const [kind, setKind] = useState<CategoryKind>('expense');
   const [open, setOpen] = useState<Category | 'nova' | null>(null);
   const shown = useLast(open);
   const uses = useMemo(() => {
     const n = new Map<string, number>();
-    for (const t of transactions) if (t.categoryId) n.set(t.categoryId, (n.get(t.categoryId) ?? 0) + 1);
+    const theirs = allTheirs(accounts);
+    for (const t of transactions) if (t.categoryId && !theirs(t)) n.set(t.categoryId, (n.get(t.categoryId) ?? 0) + 1);
     return n;
-  }, [transactions]);
+  }, [transactions, accounts]);
   const list = activeCategories.filter((c) => c.kind === kind).sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
   const close = () => setOpen(null);
   return (
@@ -33,6 +38,7 @@ export function Categories() {
           <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={cn('h-11 rounded-full px-[17px] font-semibold transition-colors', kind === k ? 'bg-ink text-white' : 'bg-muted')}>{label}</button>
         ))}
       </div>
+      {kind === 'expense' && <SplitCar />}
       {list.length === 0 && <EmptyState title="Nenhuma categoria" hint="Crie uma se quiser separar melhor. É opcional." />}
       {list.map((c) => {
         const n = uses.get(c.id) ?? 0;
@@ -49,5 +55,28 @@ export function Categories() {
         )}
       </Sheet>
     </>
+  );
+}
+
+const listOf = (names: string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}` : names[0]);
+
+/** Tudo do carro ainda cai em Transporte: um toque cria as categorias e reclassifica o que já veio. */
+function SplitCar() {
+  const { categories, walletId, addCategory, reload } = useFinance();
+  const { busy, run } = useRun();
+  const missing = missingCarCategories(categories);
+  if (missing.length < 2) return null;
+  const split = async () => {
+    for (const name of missing) await addCategory({ name, kind: 'expense' });
+    // reler o banco move o que já está no app; sem conexão agora, a próxima leitura faz isso
+    try { await apiFetch('/bank', { method: 'POST', body: JSON.stringify({ walletId, action: 'import' }) }); await reload(); }
+    catch (e) { console.warn('[separar carro]', e); }
+  };
+  return (
+    <div className="mb-3 mt-4 rounded-[22px] bg-muted p-[18px]">
+      <h2 className="font-sans text-[17px] font-semibold tracking-normal">Separar os gastos do carro</h2>
+      <p className="mt-1 text-[15px] text-muted-foreground">Cria {listOf(missing)}. O que o banco reconhece sai de Transporte sozinho; o que você já escolheu fica como está.</p>
+      <Button className="mt-4" disabled={busy} onClick={() => run(split, 'Gastos do carro separados')}>{busy ? 'Separando…' : 'Separar'}</Button>
+    </div>
   );
 }

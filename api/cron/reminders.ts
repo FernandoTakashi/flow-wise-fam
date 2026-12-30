@@ -9,16 +9,21 @@ import { admin } from '../_lib/supabaseAdmin.js';
 import { setMyCommands } from '../_lib/telegram.js';
 import { syncConnection } from '../_lib/bank.js';
 import { importWallet } from '../_lib/bankImport.js';
+import { PluggyError } from '../_lib/pluggy.js';
 
 /** Atualiza status/saldos e importa os lançamentos de toda carteira com banco conectado. */
-async function runBankImports(): Promise<Record<string, unknown>> {
+async function runBankImports(refused: Set<string>): Promise<Record<string, unknown>> {
   const db = admin();
   const { data, error } = await db.from('bank_connections').select('id, wallet_id, external_item_id, credential_id');
   if (error) return { error: error.message };
   const out: Record<string, unknown> = {};
   const wallets = new Set<string>();
   for (const c of data ?? []) {
-    try { await syncConnection(db, c); } catch (e) { out[`sync:${c.id}`] = (e as Error).message; }
+    try { await syncConnection(db, c); } catch (e) {
+      out[`sync:${c.id}`] = (e as Error).message;
+      // 400 = credencial recusada ou removida; o resto pode ser só a Pluggy fora do ar por um momento
+      if (e instanceof PluggyError && e.status === 400) refused.add(c.id);
+    }
     wallets.add(c.wallet_id);
   }
   for (const w of wallets) {
@@ -44,8 +49,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? req.query.date
       : spDateISO(new Date());
     // Open Finance antes dos lembretes: o que o banco já mandou entra primeiro
-    const bank = await runBankImports();
-    const summary = await runReminders(today);
+    const refused = new Set<string>();
+    const bank = await runBankImports(refused);
+    const summary = await runReminders(today, refused);
     // o menu de comandos acompanha o código sem precisar registrar o webhook de novo
     await setMyCommands().catch((e: Error) => summary.erros.push(`comandos: ${e.message}`));
     res.status(200).json({ ok: true, today, bank, ...summary });

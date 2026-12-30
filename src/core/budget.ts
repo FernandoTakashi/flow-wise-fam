@@ -3,7 +3,7 @@
 // e 20% pra guardar. Cada
 // categoria mostra o gasto real, sem média; limite só existe se a pessoa quiser pôr um.
 import { computeInvoiceView } from './invoices';
-import { recurrenceOccurrences } from './recurrences';
+import { isOnce, recurrenceOccurrences } from './recurrences';
 import { theirPart } from './others';
 import { incomeTx, spendTx } from './spending';
 import type { Transaction } from '@/types';
@@ -45,6 +45,8 @@ export interface BudgetSummary {
   everydayCents: number;
   /** parte do dia a dia que está na fatura sem o banco dizer o que é */
   undetailedCents: number;
+  /** parte do dia a dia que a pessoa lançou antes e o banco ainda não registrou */
+  aheadCents: number;
   /** negativo = passou */
   leftCents: number;
   /** aplicado menos resgatado no mês, pelo extrato (negativo = saiu mais do que entrou) */
@@ -89,7 +91,9 @@ export function categoryHistory(
 /** É conta fixa se a conta valia no mês que o lançamento paga; de conta que acabou, é gasto comum. */
 export function fixedFilter(d: FinanceData): (t: Transaction) => boolean {
   const byMonth = new Map<string, Set<UUID>>();
+  const once = new Set(d.recurrences.filter(isOnce).map((r) => r.id));
   return (t) => {
+    if (once.has(t.recurrenceId ?? '')) return false;
     if (!t.recurrenceId || !t.occMonth || !t.occYear) return false;
     const key = `${t.occYear}-${t.occMonth}`;
     let ids = byMonth.get(key);
@@ -107,23 +111,29 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
   const received = incomeTx(d.transactions, d.accounts);
   const part = theirPart(d.accounts);
   const real = new Set([...spend, ...received, ...d.transactions.filter(part)].map((t) => t.id));
-  const expected = (kind: 'income' | 'expense') => recurrenceOccurrences(d, month, year)
-    .filter((o) => o.recurrence.kind === kind && !(kind === 'expense' && o.onCard) && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
+  const expected = (kind: 'income' | 'expense', once = false) => recurrenceOccurrences(d, month, year)
+    .filter((o) => o.recurrence.kind === kind && isOnce(o.recurrence) === once && !(kind === 'expense' && o.onCard) && !(o.txId && real.has(o.txId))).reduce((s, o) => s + o.amountCents, 0);
   const isFixed = fixedFilter(d);
 
   const income = expected('income') + sum(received.filter(now));
   const fixedBase = fixedIncomeCents(d, month, year) || income;
   const invoices = d.accounts.filter((a) => a.kind === 'card' && !a.archived && !a.otherPersonId).map((card) => computeInvoiceView(d, card.id, month, year));
   // conta fixa no cartão ainda por vir conta no mês da fatura em que vai cair, não no do vencimento
-  const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0);
+  // o que foi lançado antes do banco é gasto comum
+  const once = new Set(d.recurrences.filter(isOnce).map((r) => `proj:${r.id}`));
+  const aheadOnCard = invoices.reduce((s, v) => s + v.rows.reduce((t, r) => t + (once.has(r.key) ? r.amountCents : 0), 0), 0);
+  const ahead = expected('expense', true) + aheadOnCard;
+  const billsOnCard = invoices.reduce((s, v) => s + v.projectedCents - v.postedCents, 0) - aheadOnCard;
   const bills = expected('expense') + billsOnCard + sum(spent.filter(isFixed));
   const suggestedSave = Math.round(income * SAVE_SHARE);
   const saveTarget = d.saveGoalCents ?? suggestedSave;
 
   // a fatura vale o que o banco cobra: as parcelas que ele não detalhou também saem do bolso
+  // menos as que são de outra pessoa: a próxima parcela segue a marca da última
+  const theirsOf = new Map<string, number>(d.transactions.flatMap((t) => { const theirs = part(t); return theirs ? [[`parc:${t.id}`, theirs.cents] as const] : []; }));
   const undetailed = invoices.reduce((s, v) => (
-    s + Math.max(0, v.totalCents - v.rows.filter((r) => !r.projected).reduce((t, r) => t + r.amountCents, 0))), 0);
-  const everyday = sum(spent.filter((t) => !isFixed(t))) + undetailed;
+    s + Math.max(0, v.totalCents - v.rows.reduce((t, r) => t + (r.projected ? theirsOf.get(r.key) ?? 0 : r.amountCents), 0))), 0);
+  const everyday = sum(spent.filter((t) => !isFixed(t))) + undetailed + ahead;
 
   const limits = new Map(d.categoryBudgets.map((b) => [b.categoryId, b.amountCents]));
   const row = (categoryId: UUID | null, name: string): BudgetRow => {
@@ -148,7 +158,7 @@ export function computeBudget(d: FinanceData, month: number, year: number): Budg
     incomeCents: income, fixedBaseCents: fixedBase, billsCents: bills,
     fixedCapCents: Math.round(fixedBase * FIXED_SHARE), everydayCapCents: everydayCap,
     saveTargetCents: saveTarget, suggestedSaveCents: suggestedSave,
-    roomCents: room, everydayCents: everyday, undetailedCents: undetailed, leftCents: room - everyday,
+    roomCents: room, everydayCents: everyday, undetailedCents: undetailed, aheadCents: ahead, leftCents: room - everyday,
     investedThisMonthCents: investedCents(d, month, year), rows,
   };
 }

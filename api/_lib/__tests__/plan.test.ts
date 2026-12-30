@@ -4,7 +4,7 @@ import { fakeDb, type Row } from './fakeDb.js';
 let tables: Record<string, Row[]>;
 vi.mock('../supabaseAdmin.js', () => ({ admin: () => fakeDb(tables) }));
 
-import { buildWalletContext } from '../context.js';
+import { buildWalletContext, labelsOf } from '../context.js';
 import { categorizeEntries } from '../finance.js';
 import { insightsFor } from '../insights.js';
 import { categoryByShortId, classifyMessage, everydayAlert, loadFinance, looseOf, planMessage } from '../plan.js';
@@ -30,6 +30,7 @@ const setup = (transactions: Row[]) => {
     notification_log: [],
   };
 };
+const context = (d: Awaited<ReturnType<typeof loadFinance>>) => buildWalletContext(d, labelsOf(d));
 const load = (today = '2026-06-10') => loadFinance(W, today);
 const callbacks = (m: { buttons?: { callback_data: string }[][] } | null) => (m?.buttons ?? []).flat().map((b) => b.callback_data);
 
@@ -104,7 +105,7 @@ describe('avisos por conta própria', () => {
     tables.accounts[0].opening_balance_cents = -800000;
     const [m] = await run('2026-06-10');
     expect(m.text).toContain('já está todo comprometido');
-    expect((await buildWalletContext(W, '2026-06-10')).orcamento.aindaPodeGastar).toContain('-');
+    expect(context(await load()).orcamento.aindaPodeGastar).toContain('-');
   });
 
   it('segunda-feira vai só o resumo, uma vez, mesmo com o teto estourado', async () => {
@@ -130,10 +131,10 @@ describe('avisos por conta própria', () => {
 describe('buildWalletContext', () => {
   it('leva pro bot os números da tela', async () => {
     setup([tx({ amount_cents: 50000 })]);
-    const c = await buildWalletContext(W, '2026-06-10');
+    const c = context(await load());
     expect(c.orcamento.aindaPodeGastar).toMatch(/2\.500,00/);
-    expect(c.fixosAPagar).toMatchObject([{ recurrenceId: 'alu', descricao: 'Aluguel', dia: 20 }]);
-    expect(c.gastosPorCategoria[0].categoria).toBeTruthy();
+    expect(c.contasFixasDoMes).toMatchObject([{ nome: 'Aluguel', tipo: 'saída', dia: 20, situacao: 'em aberto' }]);
+    expect(c.proximosMeses[0]).toMatchObject({ mes: 'julho de 2026' });
     expect(c.contas[0].saldo).toMatch(/9\.500,00/);
   });
 });

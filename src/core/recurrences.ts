@@ -1,6 +1,20 @@
 import { dayOfMonthISO, isoParts, recurrenceDueISO } from '@/lib/dates';
 import { ownOfEntry } from './others';
+import type { Recurrence } from '@/types';
 import type { FinanceData, OccurrenceView } from './types';
+
+/**
+ * Gasto que a pessoa lançou antes do banco: acontece uma vez só, no dia em que começa e acaba.
+ * Entra em tudo que é previsão, mas não é conta fixa.
+ */
+export const isOnce = (r: Pick<Recurrence, 'startDate' | 'endDate' | 'installmentsTotal'>): boolean =>
+  !!r.endDate && r.endDate === r.startDate && !r.installmentsTotal;
+
+/** Os que ainda não chegaram do banco, do mais perto pro mais longe. */
+export function aheadEntries(d: FinanceData): Recurrence[] {
+  const done = new Set(d.transactions.flatMap((t) => t.recurrenceId ?? []));
+  return d.recurrences.filter((r) => r.active && isOnce(r) && !done.has(r.id)).sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
 
 /** Ocorrências das recorrências ativas num mês, com status da baixa. */
 export function recurrenceOccurrences(d: FinanceData, month: number, year: number): OccurrenceView[] {

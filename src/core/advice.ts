@@ -6,6 +6,7 @@ import { available } from './available';
 import { computeBudget, fixedFilter, type BudgetRow, type BudgetSummary } from './budget';
 import { ownOfEntry } from './others';
 import { topPlaces } from './places';
+import { isOnce } from './recurrences';
 import { netOfRefunds } from './refunds';
 import { spendTx } from './spending';
 import type { FinanceData, UUID } from './types';
@@ -95,7 +96,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
     const paidCents = paidTx.reduce((s, t) => s + t.amountCents, 0);
     const paidNames = paidOff.filter((r) => paidTx.some((t) => t.recurrenceId === r.id)).map((r) => r.description);
     const onlyLoan = paidCents > 0 && b.billsCents - paidCents <= b.fixedCapCents;
-    const big = d.recurrences.filter((r) => !paidIds.has(r.id) && r.active && r.kind === 'expense' && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today))
+    const big = d.recurrences.filter((r) => !paidIds.has(r.id) && r.active && r.kind === 'expense' && !isOnce(r) && r.startDate <= d.today && (!r.endDate || r.endDate >= d.today))
       .sort((a, c) => c.amountCents - a.amountCents).slice(0, 2).map((r) => r.description);
     out.push({
       key: 'bills', kind: 'bills', title: `Contas fixas ${formatBRL(b.billsCents - b.fixedCapCents)} acima da metade das entradas fixas`,
@@ -108,7 +109,7 @@ export function advice(d: FinanceData, budget?: BudgetSummary): Advice[] {
   const lastDay = new Date(y, m + 1, 0).getDate();
   if (canCents > 0 && day >= PACE_FROM_DAY && day < lastDay) {
     // parcela de compra antiga cai de uma vez: não é ritmo
-    const parcels = everyday.filter((t) => (t.installmentNo ?? 1) > 1).reduce((s, t) => s + t.amountCents, 0) + b.undetailedCents;
+    const parcels = everyday.filter((t) => (t.installmentNo ?? 1) > 1).reduce((s, t) => s + t.amountCents, 0) + b.undetailedCents + b.aheadCents;
     const perDay = Math.max(0, b.everydayCents - parcels) / day;
     const lasts = day + Math.floor(canCents / Math.max(1, perDay));
     if (lasts < lastDay) {

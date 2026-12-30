@@ -3,7 +3,9 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useSearchParams } from 'react-router-dom';
 import { CreditCard, Landmark, LayoutGrid, SlidersHorizontal } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { accountLabel, bankKey, isCancelled, personOfWho, theirPart, whoOf } from '@/core';
+import { accountLabel, allTheirs, bankKey, isCancelled, personOfWho, theirPart, txName, whoOf } from '@/core';
+import { AheadSheet } from '@/components/extrato/AheadSheet';
+import { AheadList } from '@/components/extrato/AheadList';
 import { SourceStrip } from '@/components/extrato/SourceStrip';
 import { accountTitle } from '@/components/bank/names';
 import { RowSelect } from '@/components/Picker';
@@ -19,7 +21,7 @@ import { cardIdsOf, dayTitle, flowOf, flowTotals, isStatementRow, matches, toCsv
 import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import type { Transaction } from '@/types';
+import type { Recurrence, Transaction } from '@/types';
 
 const PAGE = 60;
 const NO_CATEGORY = 'sem';
@@ -47,11 +49,13 @@ export default function Extrato() {
   const categories = useCategoryOptions(tipo === 'entrada' ? 'income' : 'expense', 'Sem categoria', NO_CATEGORY);
   const [openId, setOpenId] = useState<string | null>(params.get('lancamento'));
   const [limit, setLimit] = useState(PAGE);
+  const [ahead, setAhead] = useState<Recurrence | 'novo' | null>(null);
 
   const cardIds = useMemo(() => cardIdsOf(accounts), [accounts]);
   const accountOf = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const who = useMemo(() => whoOf(accounts), [accounts]);
   const part = useMemo(() => theirPart(accounts), [accounts]);
+  const theirsOnly = useMemo(() => allTheirs(accounts), [accounts]);
   const personName = useCallback((id?: string | null) => otherPeople.find((p) => p.id === id)?.name ?? '', [otherPeople]);
   // com uma conta ou cartão escolhido, o lado vem dele
   const where = conta ? (cardIds.has(conta) ? 'cartao' : 'conta') : params.get('onde') ?? '';
@@ -67,13 +71,15 @@ export default function Extrato() {
       const flow = flowOf(t, cardIds);
       if (tipo === 'entrada' && flow !== 'in') return false;
       if (tipo === 'saida' && flow !== 'out' && flow !== 'refund') return false;
-      if (categoria && (t.categoryId ?? NO_CATEGORY) !== categoria) return false;
+      // o que é todo de outra pessoa não tem categoria nossa
+      const category = theirsOnly(t) ? null : t.categoryId ?? NO_CATEGORY;
+      if (categoria && category !== categoria) return false;
       const theirs = part(t);
       if (quem && (flow === 'move' || (personOfWho(quem) ? theirs?.personId !== personOfWho(quem) : who(t) !== quem))) return false;
       const account = accountOf.get(t.accountId);
-      return matches(query, [t.description ?? '', merchantName(t.description), account ? accountLabel(account) : '', t.categoryId ? categoryName(t.categoryId) : '', personName(theirs?.personId)], t.amountCents);
+      return matches(query, [t.description ?? '', merchantName(t.description), txName(t), account ? accountLabel(account) : '', category && category !== NO_CATEGORY ? categoryName(category) : '', personName(theirs?.personId)], t.amountCents);
     }).sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, cardIds, accountOf, today, mes, tipo, where, conta, categoria, quem, who, part, personName, query, categoryName]);
+  }, [transactions, cardIds, accountOf, today, mes, tipo, where, conta, categoria, quem, who, part, theirsOnly, personName, query, categoryName]);
 
   // dinheiro de outra pessoa não é renda nem gasto; vendo só o dela, a soma é a dela
   const outside = personOfWho(quem);
@@ -126,10 +132,10 @@ export default function Extrato() {
   };
 
   const download = () => {
-    const csv = toCsv(['Data', 'Mês', 'Descrição', 'Categoria', 'Conta', 'Quem', 'Valor'], rows.map((t) => {
+    const csv = toCsv(['Data', 'Mês', 'Nome', 'No banco', 'Categoria', 'Conta', 'Quem', 'Valor'], rows.map((t) => {
       const account = accountOf.get(t.accountId); const flow = flowOf(t, cardIds);
       return [
-        t.date, `${String(t.refMonth).padStart(2, '0')}/${t.refYear}`, t.description ?? '', t.categoryId ? categoryName(t.categoryId) : '',
+        t.date, `${String(t.refMonth).padStart(2, '0')}/${t.refYear}`, txName(t), t.description ?? '', t.categoryId && !theirsOnly(t) ? categoryName(t.categoryId) : '',
         account ? accountLabel(account) : '', flow === 'move' ? '' : whoOptions.find((o) => o.value === who(t))?.label ?? '',
         ((flow === 'out' || (flow === 'move' && !t.transferCredit) ? -t.amountCents : t.amountCents) / 100).toFixed(2).replace('.', ','),
       ];
@@ -150,7 +156,10 @@ export default function Extrato() {
 
   return (
     <div className="mx-auto lg:max-w-[720px]">
-      <h1 className="mt-3 text-[34px] leading-tight">Extrato</h1>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <h1 className="text-[34px] leading-tight">Extrato</h1>
+        <Button size="sm" variant="secondary" onClick={() => setAhead('novo')}>Lançar antes</Button>
+      </div>
       <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Buscar loja, pessoa ou valor" aria-label="Buscar no extrato"
         className="mb-3 mt-3.5 rounded-[16px]" />
       <div className="flex gap-1 min-[380px]:gap-1.5">
@@ -176,6 +185,7 @@ export default function Extrato() {
         </div>
       )}
 
+      {tipo !== 'entrada' && !quem && <AheadList mes={mes} side={where} accountId={conta} categoryId={categoria} query={query} onOpen={setAhead} />}
       {rows.length === 0 && <EmptyState title="Nada por aqui" hint={active || query ? 'Tente outra busca ou limpe os filtros.' : 'O que passar pelo banco aparece aqui sozinho.'} />}
       {days.map(({ iso, items }) => (
         <section key={iso}>
@@ -183,13 +193,13 @@ export default function Extrato() {
           {items.map((t) => {
             const flow = flowOf(t, cardIds);
             const cancelled = isCancelled(t);
-            const notOurs = part(t)?.cents === t.amountCents;
+            const notOurs = theirsOnly(t);
             const account = accountOf.get(t.accountId);
             const bank = account ? bankKey(account) : 'outro';
             const parts = t.installmentOf && t.installmentOf > 1 ? `, ${t.installmentNo} de ${t.installmentOf}` : '';
             return (
-              <Row key={t.id} bank={bank === 'outro' ? undefined : bank} card={account?.kind === 'card'} name={merchantName(t.description)} sub={`${describe(t)}${parts}`}
-                extra={t.categoryId && <span className="hidden w-[150px] shrink-0 truncate text-[15px] text-muted-foreground lg:block">{categoryName(t.categoryId)}</span>}
+              <Row key={t.id} bank={bank === 'outro' ? undefined : bank} card={account?.kind === 'card'} name={txName(t)} sub={`${describe(t)}${parts}`}
+                extra={t.categoryId && !notOurs && <span className="hidden w-[150px] shrink-0 truncate text-[15px] text-muted-foreground lg:block">{categoryName(t.categoryId)}</span>}
                 tone={flow === 'move' || cancelled || notOurs ? 'soft' : flow === 'in' || flow === 'refund' ? 'in' : undefined}
                 value={<span className={cn(cancelled && 'line-through')}>{flow === 'in' || flow === 'refund' ? '+ ' : ''}{formatBRL(t.amountCents)}</span>} onClick={() => setOpenId(t.id)} />
             );
@@ -200,6 +210,7 @@ export default function Extrato() {
 
       <TxSheet tx={transactions.find((t) => t.id === openId) ?? null} onClose={() => { setOpenId(null); if (params.has('lancamento')) set({ lancamento: '' }); }} />
 
+      <AheadSheet item={ahead} accountId={conta} onClose={() => setAhead(null)} />
       <Sheet open={filtering} onClose={() => setFiltering(false)} title="Filtrar">
         <RowSelect label="Mês" value={mes} onChange={(v) => set({ mes: v })} options={[{ value: '', label: 'Todos' }, ...monthOptions]} />
         <RowSelect label="Tipo" value={tipo} onChange={(v) => set({ tipo: v, categoria: '' })}

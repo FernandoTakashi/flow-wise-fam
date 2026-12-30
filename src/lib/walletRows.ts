@@ -1,6 +1,7 @@
 // Linhas do banco → domínio, num lugar só: a tela e o Telegram leem a carteira do mesmo jeito.
 import { attachBanks } from '@/core/banks';
 import { spreadMarks } from '@/core/others';
+import { isOnce } from '@/core/recurrences';
 import { linkRefunds } from '@/core/refunds';
 import type { FinanceData } from '@/core/types';
 import type {
@@ -93,17 +94,24 @@ export interface SnapshotRows {
   periodLocks: unknown[]; locksError?: string;
 }
 
+/** O que foi lançado antes do banco guarda o nome que a pessoa deu. */
+function nameFromAhead(transactions: Transaction[], recurrences: Recurrence[]): Transaction[] {
+  const names = new Map(recurrences.filter(isOnce).map((r) => [r.id, r.description]));
+  return names.size === 0 ? transactions : transactions.map((t) => (t.note || !names.has(t.recurrenceId ?? '') ? t : { ...t, note: names.get(t.recurrenceId!) }));
+}
+
 /** Retrato pronto pros seletores de `src/core`. */
 export function toFinanceData(rows: SnapshotRows, today: string): FinanceData {
   const accounts = attachBanks(rows.accounts.map(mapAccount), (rows.bankAccounts ?? []).map(mapBankRow));
+  const recurrences = rows.recurrences.map(mapRecurrence);
   return {
     members: rows.members.map(mapMember),
     accounts,
     categories: rows.categories.map(mapCategory),
     categoryBudgets: rows.categoryBudgets.map(mapCategoryBudget),
-    recurrences: rows.recurrences.map(mapRecurrence),
+    recurrences,
     invoices: rows.invoices.map(mapInvoice),
-    transactions: linkRefunds(spreadMarks(rows.transactions.map(mapTransaction)), accounts),
+    transactions: linkRefunds(spreadMarks(nameFromAhead(rows.transactions.map(mapTransaction), recurrences)), accounts),
     otherPeople: (rows.otherPeople ?? []).map(mapOtherPerson),
     investments: rows.investments.map(mapInvestment),
     periodLocks: rows.periodLocks.map(mapLock),

@@ -2,15 +2,16 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFinance, type OccurrenceView } from '@/contexts/FinanceContext';
+import { isOnce, txName } from '@/core';
 import { useLast } from '@/hooks/use-last';
 import { useToast } from '@/hooks/use-toast';
 import { useAccountOption, useAccountTitle, useWhoOptions } from '@/hooks/use-options';
 import { formatDayMonthShort, MONTHS_PT, relativeDay } from '@/lib/dates';
-import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { Recurrence } from '@/types';
 import { EndFixo } from './EndFixo';
+import { AheadSheet } from './extrato/AheadSheet';
 import { MoneyInput } from './MoneyInput';
 import { Field } from './Field';
 import { FixoIcon } from './FixoIcon';
@@ -29,6 +30,7 @@ export function FixoSheet({ fixo, onClose }: { fixo: FixoRef | null; onClose: ()
   const shown = useLast(fixo);
   if (!shown) return null;
   const { occ, month, year } = shown;
+  if (isOnce(occ.recurrence)) return <AheadSheet item={fixo ? occ.recurrence : null} onClose={onClose} />;
   return (
     <Sheet open={!!fixo} onClose={onClose} title={occ.recurrence.description} header={(
       <header className="px-6 pr-16 pt-7">
@@ -116,7 +118,7 @@ function FixoForm({ occ, month, year, onClose }: FixoRef & { onClose: () => void
         <button key={t.id} type="button" disabled={busy} onClick={() => run(() => linkRecurrenceTx(rec.id, month, year, t.id), `${rec.description} resolvido`)}
           className="flex min-h-[62px] w-full items-center justify-between gap-4 border-b border-border py-2.5 text-left active:bg-muted/70 disabled:opacity-60">
           <span className="min-w-0">
-            <span className="block truncate font-semibold">{merchantName(t.description)}</span>
+            <span className="block truncate font-semibold">{txName(t)}</span>
             <span className="block truncate text-[14px] text-muted-foreground">{formatDayMonthShort(t.date)}, {accountTitle(t.accountId)}</span>
           </span>
           <span className="shrink-0 font-semibold">{formatBRL(t.amountCents)}</span>

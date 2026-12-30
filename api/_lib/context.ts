@@ -1,90 +1,106 @@
 // Retrato compacto da carteira para o "cérebro" do bot (Haiku). Só leitura. Os números saem
 // do mesmo núcleo do app, então o Telegram nunca responde um valor diferente do da tela.
 import {
-  accountBalanceCents, advice, available, cards, cashAhead, computeBudget, computeInvoiceView, looseSpending, monthSummary, othersBalances,
-  recurrenceOccurrences, spendingAccounts,
+  accountBalanceCents, accountLabel, advice, aheadEntries, available, BANK_NAME, bankKey, cards, cashAhead, computeBudget, computeInvoiceView, isOnce, looseSpending,
+  monthSummary, openDebts, othersBalances, projection, recurrenceOccurrences, spendingAccounts, txName,
+  type CoreAccount, type FinanceData, type OtherBalance,
 } from './core.generated.js';
-import { loadFinance, looseTotalText, MES } from './plan.js';
+import { looseTotalText, MES } from './plan.js';
 import { formatBRL, isoParts } from './shared.js';
 
-export interface WalletContext {
-  hoje: string;
-  mesLabel: string;
-  contas: { id: string; nome: string; tipo: string; saldo: string }[];
-  contasParaLancar: { id: string; nome: string; tipo: string }[];
-  categorias: { id: string; nome: string; tipo: string }[];
-  resumoMes: {
-    entradasRealizadas: string; saidasRealizadas: string; resultado: string;
-    aPagar: string; aReceber: string;
-  };
-  livre: { valor: string; ate: string | null };
-  orcamento: {
-    renda: string; rendaFixa: string; contasFixas: string; tetoContasFixas: string; diaADia: string; cabeNoDiaADia: string;
-    aindaPodeGastar: string; sobraNasContas: string | null; sobraNoOrcamento: string; voltaASobrar: string | null; guardado: string; metaDeGuardar: string;
-  };
-  gastosPorCategoria: { categoria: string; valor: string }[];
-  /** dinheiro de gente de fora que passa pela carteira: não é renda nem gasto daqui */
-  dinheiroDosOutros: { pessoa: string; situacao: string }[];
-  semCategoriaCerta: string;
-  sugestoes: string[];
-  fixosAPagar: { recurrenceId: string; descricao: string; valor: string; dia: number; parcela: string | null }[];
-  fixosAReceber: { recurrenceId: string; descricao: string; valor: string; dia: number }[];
-  faturas: { cartaoId: string; cartao: string; aberto: string; vence: string; status: string }[];
-  ultimosLancamentos: { data: string; descricao: string; valor: string; conta: string }[];
+const FATURA = { open: 'aberta', closed: 'fechada', paid: 'paga' } as const;
+/** quantos meses adiante o bot enxerga */
+const AHEAD = 4;
+
+/** a leitura do banco no horário daqui, "30/12 00:05" */
+const when = (iso: string): string => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)).replace(', ', ' ');
+const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name;
+
+/** "Nubank de Ana", "Itaú Black": o nome da conta como aparece no app. */
+export function accountTitle(d: FinanceData, a: CoreAccount): string {
+  const bank = bankKey(a);
+  if (a.kind === 'card' || !a.bank || bank === 'outro') return accountLabel(a);
+  const owner = d.members.find((m) => m.userId === a.bank!.ownerId)?.profile?.name;
+  return owner ? `${BANK_NAME[bank]} de ${firstName(owner)}` : BANK_NAME[bank];
 }
 
-const FATURA = { open: 'aberta', closed: 'fechada', paid: 'paga' } as const;
-const LAST = 8;
+/** Nome → item. O modelo escolhe pelo nome; dois iguais ganham número pra não se confundirem. */
+export function byLabel<T>(list: T[], label: (x: T) => string): Map<string, T> {
+  const out = new Map<string, T>();
+  for (const x of list) {
+    const name = label(x).trim() || 'Sem nome';
+    let unique = name;
+    for (let n = 2; out.has(unique); n += 1) unique = `${name} (${n})`;
+    out.set(unique, x);
+  }
+  return out;
+}
 
-export async function buildWalletContext(walletId: string, todayISO: string): Promise<WalletContext> {
-  const d = await loadFinance(walletId, todayISO);
-  const { y, m } = isoParts(todayISO);
+/** O que pode ser citado numa pergunta. */
+export function labelsOf(d: FinanceData) {
+  const { y, m } = isoParts(d.today);
+  return {
+    accounts: byLabel(d.accounts.filter((a) => !a.archived), (a) => accountTitle(d, a)),
+    categories: byLabel(d.categories.filter((c) => !c.archived), (c) => c.name),
+    members: byLabel(d.members, (p) => firstName(p.profile?.name ?? '')),
+    fixos: byLabel(recurrenceOccurrences(d, m, y).filter((o) => !isOnce(o.recurrence)), (o) => o.recurrence.description),
+  };
+}
+export type Labels = ReturnType<typeof labelsOf>;
+
+const debtName = ({ entry }: ReturnType<typeof openDebts>[number]): string => (entry.view ? `fatura de ${MES[entry.view.refMonth - 1]}`
+  : entry.tx ? txName(entry.tx) : 'saldo anterior');
+const otherOf = (o: OtherBalance) => ({
+  pessoa: o.person.name,
+  situacao: o.cents > 0 ? `está guardado com a gente: ${formatBRL(o.cents)}` : `deve para a gente: ${formatBRL(-o.cents)}`,
+  ...(o.cents < 0 ? { faltaPagar: openDebts(o).map((x) => `${debtName(x)}: ${formatBRL(x.leftCents)}`) } : {}),
+});
+
+export function buildWalletContext(d: FinanceData, labels: Labels) {
+  const { y, m } = isoParts(d.today);
   const month = monthSummary(d, m, y);
   const b = computeBudget(d, m, y);
   const ahead = cashAhead(d);
   const can = available(d, m, y, b)!;
-  const open = recurrenceOccurrences(d, m, y).filter((o) => o.status !== 'paid');
+  const nameOf = new Map([...labels.accounts].map(([name, a]) => [a.id, name]));
+  const next = new Date(y, m + 1, 1);
+  const invoices = cards(d).flatMap((card) => [computeInvoiceView(d, card.id, m, y), computeInvoiceView(d, card.id, next.getMonth(), next.getFullYear())]
+    .filter((v) => v.totalCents > 0).map((v) => ({
+      cartao: nameOf.get(card.id) ?? card.name, mes: MES[v.refMonth - 1], total: formatBRL(v.totalCents), faltaPagar: formatBRL(v.dueCents), vence: v.dueISO, situacao: FATURA[v.status],
+    })));
+  const first = d.transactions.reduce((min, t) => (t.date < min ? t.date : min), d.today);
 
   return {
-    hoje: todayISO,
-    mesLabel: `${MES[m]} de ${y}`,
-    contas: spendingAccounts(d).map((a) => ({ id: a.id, nome: a.name, tipo: a.kind, saldo: formatBRL(accountBalanceCents(d, a.id)) })),
-    contasParaLancar: d.accounts.filter((a) => !a.archived).map((a) => ({ id: a.id, nome: a.name, tipo: a.kind })),
-    categorias: d.categories.filter((c) => !c.archived).map((c) => ({ id: c.id, nome: c.name, tipo: c.kind })),
+    hoje: d.today,
+    diaDaSemana: new Intl.DateTimeFormat('pt-BR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${d.today}T12:00:00Z`)),
+    mesAtual: `${MES[m]} de ${y}`,
+    lancamentosDesde: first,
+    contas: spendingAccounts(d).map((a) => ({ nome: nameOf.get(a.id) ?? a.name, saldo: formatBRL(accountBalanceCents(d, a.id)), lidaDoBancoEm: a.bank?.syncedAt ? when(a.bank.syncedAt) : null })),
     resumoMes: {
       entradasRealizadas: formatBRL(month.incomeRealizedCents),
       saidasRealizadas: formatBRL(month.expenseRealizedCents),
-      resultado: formatBRL(month.incomeRealizedCents - month.expenseRealizedCents),
       aPagar: formatBRL(month.pendingExpenseCents),
       aReceber: formatBRL(month.pendingIncomeCents),
     },
     livre: { valor: formatBRL(ahead.freeCents), ate: ahead.next?.dateISO ?? null },
     orcamento: {
       renda: formatBRL(b.incomeCents), rendaFixa: formatBRL(b.fixedBaseCents), contasFixas: formatBRL(b.billsCents), tetoContasFixas: formatBRL(b.fixedCapCents),
-      diaADia: formatBRL(b.everydayCents), cabeNoDiaADia: formatBRL(b.roomCents), aindaPodeGastar: formatBRL(can.cents), sobraNasContas: can.cashCents === null ? null : formatBRL(can.cashCents), sobraNoOrcamento: formatBRL(b.leftCents), voltaASobrar: can.backISO,
+      diaADia: formatBRL(b.everydayCents), cabeNoDiaADia: formatBRL(b.roomCents), aindaPodeGastar: formatBRL(can.cents),
+      sobraNasContas: can.cashCents === null ? null : formatBRL(can.cashCents), sobraNoOrcamento: formatBRL(b.leftCents), voltaASobrar: can.backISO,
       guardado: formatBRL(b.investedThisMonthCents), metaDeGuardar: formatBRL(b.saveTargetCents),
     },
-    gastosPorCategoria: b.rows.filter((r) => r.spentCents > 0).map((r) => ({ categoria: r.name, valor: formatBRL(r.spentCents) })),
-    dinheiroDosOutros: othersBalances(d).filter((o) => o.cents !== 0).map((o) => ({
-      pessoa: o.person.name, situacao: o.cents > 0 ? `está guardado com a gente: ${formatBRL(o.cents)}` : `deve para a gente: ${formatBRL(-o.cents)}`,
+    proximosMeses: projection(d, AHEAD).slice(1).map((p) => ({
+      mes: `${MES[p.month]} de ${p.year}`, entra: formatBRL(p.incomeCents), sai: formatBRL(p.expenseCents), ficaNasContas: formatBRL(p.cashCents),
     })),
+    dinheiroDosOutros: othersBalances(d).filter((o) => o.cents !== 0).map(otherOf),
     semCategoriaCerta: looseTotalText(looseSpending(d, m, y)),
     sugestoes: advice(d, b).map((a) => `${a.title}. ${a.text}`),
-    fixosAPagar: open.filter((o) => o.recurrence.kind === 'expense').map((o) => ({
-      recurrenceId: o.recurrence.id, descricao: o.recurrence.description, valor: formatBRL(o.amountCents), dia: o.recurrence.day,
-      parcela: o.installmentsTotal ? `${o.installmentNo}/${o.installmentsTotal}` : null,
+    contasFixasDoMes: [...labels.fixos].map(([nome, o]) => ({
+      nome, tipo: o.recurrence.kind === 'income' ? 'entrada' : 'saída', valor: formatBRL(o.amountCents), dia: o.recurrence.day || 'último dia do mês',
+      situacao: o.status === 'paid' ? 'já aconteceu' : 'em aberto', parcela: o.installmentsTotal ? `${o.installmentNo} de ${o.installmentsTotal}` : null,
     })),
-    fixosAReceber: open.filter((o) => o.recurrence.kind === 'income').map((o) => ({
-      recurrenceId: o.recurrence.id, descricao: o.recurrence.description, valor: formatBRL(o.amountCents), dia: o.recurrence.day,
-    })),
-    faturas: cards(d).map((card) => ({ card, v: computeInvoiceView(d, card.id, m, y) })).filter(({ v }) => v.totalCents > 0)
-      .map(({ card, v }) => ({ cartaoId: card.id, cartao: card.name, aberto: formatBRL(v.dueCents), vence: v.dueISO, status: FATURA[v.status] })),
-    ultimosLancamentos: d.transactions.filter((t) => t.status === 'cleared' && t.date <= todayISO)
-      .sort((a, c) => c.date.localeCompare(a.date)).slice(0, LAST)
-      .map((t) => ({
-        data: t.date, descricao: t.description || '—',
-        valor: (t.kind === 'income' ? '+' : t.kind === 'expense' ? '-' : '') + formatBRL(t.amountCents),
-        conta: d.accounts.find((a) => a.id === t.accountId)?.name ?? '—',
-      })),
+    faturas: invoices,
+    gastosLancadosAntesDoBanco: aheadEntries(d).map((r) => ({ nome: r.description, valor: formatBRL(r.amountCents), dia: r.startDate, conta: nameOf.get(r.accountId ?? '') ?? null })),
   };
 }
+export type WalletContext = ReturnType<typeof buildWalletContext>;

@@ -1,11 +1,10 @@
 // "Este Pix é o aluguel?": o app desconfia, a pessoa responde com um toque.
 import { useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
-import type { FixoQuestion } from '@/core';
+import { isOnce, txName, type FixoQuestion } from '@/core';
 import { useAccountTitle } from '@/hooks/use-options';
 import { useToast } from '@/hooks/use-toast';
 import { formatDayMonthShort, MONTHS_PT } from '@/lib/dates';
-import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import { FixoIcon } from './FixoIcon';
 import { Button } from './ui/button';
@@ -33,10 +32,10 @@ export function FixoQuestions({ className }: { className?: string }) {
       <div className="rounded-[22px] bg-muted p-[18px]">
         <div className="flex items-center gap-[13px]">
           <FixoIcon rec={occ.recurrence} className="bg-background" />
-          <h2 className="font-sans text-[17px] font-semibold leading-snug tracking-normal">Isto é {name} de {MONTHS_PT[month].toLowerCase()}?</h2>
+          <h2 className="font-sans text-[17px] font-semibold leading-snug tracking-normal">{isOnce(occ.recurrence) ? `Isto é ${name}, que você lançou?` : `Isto é ${name} de ${MONTHS_PT[month].toLowerCase()}?`}</h2>
         </div>
         <p className="mt-3 text-[15px]">
-          <span className="block font-semibold">{merchantName(tx.description)}</span>
+          <span className="block font-semibold">{txName(tx)}</span>
           <span className="text-muted-foreground">{formatBRL(tx.amountCents)}, {formatDayMonthShort(tx.date)}, {accountTitle(tx.accountId)}</span>
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2.5">

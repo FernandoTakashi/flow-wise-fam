@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleOff, Plus, RefreshCw } from 'lucide-react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { BANK_NAME, bankKey } from '@/core';
+import { BANK_NAME, bankKey, bankProblem } from '@/core';
 import { useAccountOption, useAccountTitle } from '@/hooks/use-options';
 import { useLast } from '@/hooks/use-last';
 import { useToast } from '@/hooks/use-toast';
@@ -68,31 +68,12 @@ type Post = (payload: Record<string, unknown>, okTitle?: string, reloadFinance?:
 
 const NONE = '';
 const NEW = 'new';
-/** com quantos dias de antecedência avisar que a autorização vai vencer */
-const WARN_DAYS = 30;
-
-/** Só o que pede alguma ação da pessoa; em dia não precisa dizer nada. */
-const PROBLEM: Record<string, string> = {
-  UPDATING: 'O banco está sendo lido agora.',
-  OUTDATED: 'A última leitura não terminou. Tente atualizar.',
-  WAITING_USER_INPUT: 'O banco está esperando uma confirmação sua no Pluggy Passport.',
-  LOGIN_ERROR: 'A autorização venceu. Renove no Pluggy Passport.',
-};
-
-const daysUntil = (iso: string) => Math.floor((new Date(iso).getTime() - Date.now()) / 86_400_000);
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
 /** "hoje às 21:45", "há 3 dias" */
 const readAt = (iso: string, today: string) => {
   const day = spDateISO(new Date(iso));
   return `${relativeDay(day, today)}${day === today ? ` às ${clock(iso)}` : ''}`;
 };
-
-function problemOf(c: BankConnection): string | null {
-  const days = c.consent_expires_at ? daysUntil(c.consent_expires_at) : null;
-  if (c.status && c.status !== 'UPDATED') return PROBLEM[c.status] ?? 'O banco não respondeu direito. Tente atualizar.';
-  if (days != null && days <= WARN_DAYS) return days <= 0 ? PROBLEM.LOGIN_ERROR : `A autorização vence em ${days} ${days === 1 ? 'dia' : 'dias'}. Renove no Pluggy Passport.`;
-  return null;
-}
 
 export function BankConnections() {
   const { walletId, userId, role, today, accounts, memberName, reload } = useFinance();
@@ -187,11 +168,11 @@ export function BankConnections() {
             </div>
           )}
           {state.connections.map((c) => {
-            const problem = problemOf(c);
+            const problem = bankProblem({ status: c.status, consentExpiresAt: c.consent_expires_at, lastSyncedAt: c.last_synced_at }, Date.now());
             return (
               <section key={c.id}>
                 <H2 aside={c.created_by ? (c.created_by === userId ? 'seu' : `de ${firstName(memberName(c.created_by))}`) : undefined}>{nameOf(c)}</H2>
-                {problem && <p className="mb-1 mt-2 rounded-[16px] bg-bad/10 p-3.5 text-[15px] font-semibold text-bad">{problem}</p>}
+                {problem && <p className="mb-1 mt-2 rounded-[16px] bg-bad/10 p-3.5 text-[15px] font-semibold text-bad">{problem.text}</p>}
                 {state.accounts.filter((a) => a.connection_id === c.id).map((ba) => {
                   const a = accountOf(ba); const card = ba.type === 'CREDIT'; const key = a && bankKey(a);
                   return (

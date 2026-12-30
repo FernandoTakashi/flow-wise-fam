@@ -3,7 +3,8 @@
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "functions": {
-    "api/v1/bank.ts": { "maxDuration": 60 }
+    "api/v1/bank.ts": { "maxDuration": 60 },
+    "api/tg/webhook.ts": { "maxDuration": 60 }
   },
   "crons": [
     { "path": "/api/cron/reminders", "schedule": "0 11 * * *" }

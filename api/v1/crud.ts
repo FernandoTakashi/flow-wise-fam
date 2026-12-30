@@ -10,6 +10,7 @@ import {
   categorizeEntries, loadWalletBundle, updateEntry, deleteEntry, createRecurrence,
   type EntryPatch,
 } from '../_lib/finance.js';
+import { adoptBills, moveLinked } from '../_lib/moveCategory.js';
 import { requireMember, requireRowInWallet, requireUser } from './_util.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -114,6 +115,7 @@ async function recurrence(req: VercelRequest, res: VercelResponse, db: any, wall
     if (body.icon !== undefined) row.icon = body.icon;
     const { error } = await db.from('recurrences').update(row).eq('id', body.id);
     if (error) { res.status(400).json({ error: 'update_failed', detail: error.message }); return; }
+    if (body.categoryId) await moveLinked(walletId, [body.id], body.categoryId);
     res.status(200).json({ ok: true });
     return;
   }
@@ -194,6 +196,7 @@ async function category(req: VercelRequest, res: VercelResponse, db: any, wallet
       wallet_id: walletId, name: body.name, kind: body.kind, icon: body.icon ?? null, color: body.color ?? null,
     }).select('id').single();
     if (error) { res.status(400).json({ error: 'insert_failed', detail: error.message }); return; }
+    if (body.kind === 'expense') await adoptBills(walletId, data.id, body.name);
     res.status(200).json({ ok: true, id: data.id });
     return;
   }

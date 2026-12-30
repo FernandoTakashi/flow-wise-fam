@@ -1,13 +1,12 @@
 // Um lançamento por dentro. Tudo aqui é opcional e já salva ao escolher.
 import { useState } from 'react';
 import { useFinance } from '@/contexts/FinanceContext';
-import { isCancelled, otherWho, personOfWho, theirPart, whoOf, whoPatch } from '@/core';
+import { allTheirs, isCancelled, isOnce, otherWho, personOfWho, theirPart, txName, whoOf, whoPatch } from '@/core';
 import { useLast } from '@/hooks/use-last';
 import { useToast } from '@/hooks/use-toast';
 import { NEW_CATEGORY, NEW_PERSON, newCategoryOption, useAccountOption, useCategoryOptions, useOtherOptions, useWhoOptions } from '@/hooks/use-options';
 import { formatDayMonthShort, MONTHS_PT } from '@/lib/dates';
 import { dayTitle } from '@/lib/statement';
-import { merchantName } from '@/lib/merchant';
 import { formatBRL } from '@/lib/money';
 import type { Transaction } from '@/types';
 import { CategoryForm } from '@/components/CategoryForm';
@@ -17,18 +16,22 @@ import { FixoIcon } from '@/components/FixoIcon';
 import { Fact } from '@/components/ListRow';
 import { MoneyInput } from '@/components/MoneyInput';
 import { PartRow } from '@/components/others/Part';
+import { SplitRow } from '@/components/others/Split';
 import { NewPerson } from '@/components/others/NewPerson';
 import { RowSelect } from '@/components/Picker';
 import { Sheet } from '@/components/Sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NameRow } from './NameRow';
 import { accountTitle, invoiceMonthLabel } from '@/components/bank/names';
 
 export function TxSheet({ tx, onClose }: { tx: Transaction | null; onClose: () => void }) {
+  const { transactions } = useFinance();
   const shown = useLast(tx);
   if (!shown) return null;
+  const current = transactions.find((t) => t.id === shown.id) ?? shown;
   return (
-    <Sheet open={!!tx} onClose={onClose} title={merchantName(shown.description)}>
+    <Sheet open={!!tx} onClose={onClose} title={txName(current)}>
       <TxDetail key={shown.id} id={shown.id} fallback={shown} onClose={onClose} />
     </Sheet>
   );
@@ -63,7 +66,10 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
   const purchase = t.refundOf ? transactions.find((x) => x.id === t.refundOf) : undefined;
   const fixos = fromBank && !move && !fixo ? openFixosFor(t) : [];
 
-  const run = async (fn: () => Promise<void>, title: string) => {
+  // o que é todo de outra pessoa não entra nas nossas categorias
+  const notOurs = allTheirs(accounts)(t);
+
+  const run = async (fn: () => Promise<unknown>, title: string) => {
     setBusy(true);
     try { await fn(); toast({ title }); return true; }
     catch (err) { toast({ title: 'Não deu certo', description: (err as Error).message, variant: 'destructive' }); return false; }
@@ -87,17 +93,20 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
       <p className="mb-2 text-[15px] text-muted-foreground">
         {dayTitle(t.date, today)}, {account ? accountTitle(account, memberName) : ''}{peerAccount ? ` para ${accountTitle(peerAccount, memberName)}` : ''}
       </p>
-      {merchantName(t.description) !== t.description && <p className="mb-2 break-words text-[14px] text-muted-foreground">No banco: {t.description}</p>}
+      {txName(t) !== t.description && <p className="mb-2 break-words text-[14px] text-muted-foreground">No banco: {t.description}</p>}
 
+      {fromBank && <NameRow t={t} disabled={disabled} />}
       {!move && (
         <>
-          <RowSelect grid label="Categoria" value={t.categoryId ?? ''} disabled={disabled} options={[...categories, newCategoryOption]}
-            onChange={(v) => { if (v === NEW_CATEGORY) setCreating(true); else void setCategory(v); }} />
+          {!notOurs && <RowSelect grid label="Categoria" value={t.categoryId ?? ''} disabled={disabled} options={[...categories, newCategoryOption]}
+            onChange={(v) => { if (v === NEW_CATEGORY) setCreating(true); else void setCategory(v); }} />}
           <Sheet open={creating} onClose={() => setCreating(false)} title="Nova categoria">
             <CategoryForm key={`${creating}`} kind={income ? 'income' : 'expense'} action="Criar e usar" onDone={async (id) => { setCreating(false); await setCategory(id); }} />
           </Sheet>
           <RowSelect label={income ? 'De quem' : 'Quem gastou'} value={person ? otherWho(person.id) : whoOf(accounts)(t)} disabled={disabled} options={who} onChange={pickWho} />
           {person && theirs && <PartRow t={t} person={person} cents={theirs.cents} disabled={disabled} onSave={(cents) => run(() => updateTransaction(t.id, { otherPersonId: person.id, otherCents: cents }), saved)} />}
+          {!theirs && !isCancelled(t) && <SplitRow t={t} disabled={disabled} run={(fn) => run(fn, saved)} onSave={(personId, cents) => updateTransaction(t.id, { otherPersonId: personId, otherCents: cents === t.amountCents ? null : cents })} />}
+          {notOurs && person && <p className="py-3 text-[14px] text-muted-foreground">É todo de {person.name}: não entra nos seus gastos nem nas categorias.</p>}
           <NewPerson open={naming} since={t.date} onClose={() => setNaming(false)} onCreated={giveTo} />
         </>
       )}
@@ -108,12 +117,12 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
       {t.status === 'pending' && <Fact label="Situação" value="Ainda não saiu" />}
       {fixo && (
         <div className="flex min-h-[54px] items-center justify-between gap-4 border-b border-border">
-          <span className="text-muted-foreground">Conta fixa</span>
+          <span className="text-muted-foreground">{isOnce(fixo) ? 'Você já tinha lançado' : 'Conta fixa'}</span>
           <span className="flex items-center gap-3 text-right font-semibold">
             {fixo.description}
             {t.occMonth && t.occYear && !locked && (
               <button type="button" disabled={busy} className="h-11 font-medium text-muted-foreground underline underline-offset-4"
-                onClick={async () => { if (await run(() => unmarkRecurrenceOccurrence(fixo.id, t.occMonth! - 1, t.occYear!), 'Não é mais esta conta fixa') && !fromBank) onClose(); }}>
+                onClick={async () => { if (await run(() => unmarkRecurrenceOccurrence(fixo.id, t.occMonth! - 1, t.occYear!), isOnce(fixo) ? 'Voltou a esperar o banco' : 'Não é mais esta conta fixa') && !fromBank) onClose(); }}>
                 Não é
               </button>
             )}
@@ -122,10 +131,10 @@ function TxDetail({ id, fallback, onClose }: { id: string; fallback: Transaction
       )}
 
       {fixos.length > 0 && (
-        <RowSelect label="Conta fixa" title="Que conta fixa é esta?" value="" disabled={disabled}
+        <RowSelect label="Conta fixa" title="Qual delas é esta?" value="" disabled={disabled}
           options={[{ value: '', label: 'Não é conta fixa' }, ...fixos.map(({ occ, month, year }) => ({
-            value: `${occ.recurrence.id}|${month}|${year}`, label: `${occ.recurrence.description} de ${MONTHS_PT[month].toLowerCase()}`,
-            hint: `${occ.installmentNo ? `parcela ${occ.installmentNo} de ${occ.installmentsTotal}, ` : ''}previsto ${formatBRL(occ.estimatedCents)}`, icon: <FixoIcon rec={occ.recurrence} />,
+            value: `${occ.recurrence.id}|${month}|${year}`, label: isOnce(occ.recurrence) ? occ.recurrence.description : `${occ.recurrence.description} de ${MONTHS_PT[month].toLowerCase()}`,
+            hint: `${occ.installmentNo ? `parcela ${occ.installmentNo} de ${occ.installmentsTotal}, ` : ''}${isOnce(occ.recurrence) ? 'você lançou' : 'previsto'} ${formatBRL(occ.estimatedCents)}`, icon: <FixoIcon rec={occ.recurrence} />,
           }))]}
           onChange={(v) => { const [rec, month, year] = v.split('|'); void run(() => linkRecurrenceTx(rec, Number(month), Number(year), t.id), 'Conta fixa resolvida'); }} />
       )}

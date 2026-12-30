@@ -3,7 +3,7 @@
 //     pelo nome ou pela regra aprendida (recurrences.match_text);
 //  2) faturas: o pagamento importado no cartão marca a fatura como paga.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { recurrenceDueISO } from './shared.js';
+import { addDaysISO, recurrenceDueISO } from './shared.js';
 import { selectAll } from './selectAll.js';
 import { normalizeDesc } from './text.js';
 import { matchRecurrences } from './recurrenceMatch.js';
@@ -26,12 +26,6 @@ export function matchTextFrom(desc: string): string | null {
   return rule.length >= 4 ? rule : null;
 }
 
-const addDaysISO = (iso: string, days: number): string => {
-  const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
-
 interface RecRow {
   id: string; kind: string; description: string; account_id: string | null; category_id: string | null; day: number;
   start_date: string; end_date: string | null; amount_cents: number; shared: boolean; match_text: string | null;
@@ -39,7 +33,7 @@ interface RecRow {
 }
 interface TxRow {
   id: string; account_id: string; kind: string; date: string; description: string; amount_cents: number;
-  installment_of: number | null; category_user_at: string | null; accounts?: { kind: string } | null;
+  installment_no: number | null; installment_of: number | null; category_user_at: string | null; accounts?: { kind: string } | null;
 }
 
 const SCHEDULED_DAYS = 35;
@@ -89,7 +83,7 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
   const untilISO = addDaysISO(todayISO, SCHEDULED_DAYS);
   const [found, linked] = await Promise.all([
     selectAll<TxRow>((from, to) => db.from('transactions')
-      .select('id, account_id, kind, date, description, amount_cents, installment_of, category_user_at, accounts(kind)')
+      .select('id, account_id, kind, date, description, amount_cents, installment_no, installment_of, category_user_at, accounts(kind)')
       .eq('wallet_id', walletId).eq('source', 'import').is('recurrence_id', null).is('recurrence_unlinked_at', null)
       .gte('date', earliest).lte('date', untilISO).order('id').range(from, to)),
     selectAll<{ recurrence_id: string; occ_month: number; occ_year: number }>((from, to) => db.from('transactions')
@@ -104,10 +98,11 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
     .map((o) => ({
       ...o, recurrenceId: r.id, kind: r.kind, description: r.description, amountCents: Number(r.amount_cents),
       accountId: r.account_id, matchText: r.match_text, installments: !!r.installments_total,
+      once: !!r.end_date && r.end_date === r.start_date && !r.installments_total,
     })));
   const pairs = matchRecurrences(occurrences, free.map((t) => ({
     id: t.id, accountId: t.account_id, kind: t.kind, date: t.date, description: t.description,
-    amountCents: Number(t.amount_cents), installmentOf: t.installment_of,
+    amountCents: Number(t.amount_cents), installmentOf: t.installment_of, installmentNo: t.installment_no,
   })));
 
   const recById = new Map(rows.map((r) => [r.id, r]));
@@ -122,7 +117,7 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
     }).eq('id', p.tx.id);
     if (upd.error) throw upd.error;
     // valor idêntico: guarda de quem é, pra reconhecer também quando o valor mudar (reajuste)
-    const rule = p.exact && !r.match_text ? matchTextFrom(p.tx.description) : null;
+    const rule = p.exact && !p.occurrence.once && !r.match_text ? matchTextFrom(p.tx.description) : null;
     if (rule) {
       const learn = await db.from('recurrences').update({ match_text: rule }).eq('id', r.id);
       if (learn.error) throw learn.error;

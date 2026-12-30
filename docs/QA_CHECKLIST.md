@@ -43,6 +43,14 @@ não corrige "de passagem" sem anotar o que era.
 - [ ] Excluir ("Desfazer transferência") → remove as duas pernas, saldo das duas contas volta ao normal
 - [ ] Pagar fatura continua funcionando igual (saldo do cartão e da conta de origem corretos) depois da mudança de `transfer_credit`
 
+- [ ] Cartão aberto › "Ver as N compras no Extrato" → abre o Extrato já no cartão e no mês da fatura, com a mesma quantidade
+- [ ] Lançamento › Nome → troca o nome em todas as telas; "No banco" continua mostrando o original; compra parcelada leva junto as outras parcelas
+- [ ] Lançamento › Uma parte é de outra pessoa → a parte sai dos gastos e entra na conta com a pessoa
+- [ ] Lançamento todo de outra pessoa → sem categoria na tela, no filtro e na soma das categorias
+- [ ] Pessoa com débito de antes do começo da conta → aparece em "Antes de…"; contar um deles muda o saldo só por ele
+- [ ] Extrato › Lançar antes → já diminui o que dá para gastar, aparece em "Ainda não chegou do banco" e some quando o banco registra o mesmo valor, sem duplicar
+- [ ] Ajustes › Categorias › Separar os gastos do carro → cria as que faltam e move o que o banco reconhece; o que foi escolhido à mão não muda
+
 ## Fixos (recorrências)
 
 - [ ] Criar fixo de saída e de entrada
@@ -108,23 +116,16 @@ não corrige "de passagem" sem anotar o que era.
 ## Bot do Telegram
 
 - [ ] Gerar link de conexão em Ajustes → Integrações, conectar
-- [ ] Lançar por mensagem ("mercado 42,90 nubank")
 - [ ] Perguntar saldo/quanto falta pagar — resposta bate com o app
+- [ ] Perguntar "quanto foi de Uber desde novembro?" → total igual ao do Extrato filtrado
+- [ ] Emendar "e em dezembro?" → entende que ainda é sobre Uber
+- [ ] Mandar "mercado 42,90" ou uma foto → diz que os lançamentos vêm do banco, não cria nada
 - [ ] Dizer "paguei o aluguel" → marca o fixo certo
-- [ ] Dizer "paguei a fatura do [cartão]" → confirma e quita a fatura certa
 - [ ] Dizer "cadastra [descrição] [valor] todo dia [N]" → confirma e cria o fixo
-- [ ] Dizer "desfaz" (ou `/desfazer`) logo após lançar algo → apaga o lançamento certo
-- [ ] Mandar foto de um comprovante (PIX/cartão/boleto) → lê valor/estabelecimento/data e confirma
-- [ ] Mandar foto de algo que não é comprovante → avisa que não conseguiu ler, não quebra
-- [ ] Comprovante sem conta identificável → aparece "✏️ Completar conta/categoria"; tocar mostra botões com as contas de verdade da carteira
-- [ ] Escolher a conta por botão → se a categoria também estiver faltando, aparecem botões de categoria em seguida
-- [ ] No passo de completar, responder por texto (em vez de tocar no botão) com o nome da conta/categoria também funciona
-- [ ] No passo de completar por texto, mandar um nome que não existe na carteira → avisa e deixa tentar de novo
-- [ ] Duas contas com nome parecido (ex.: "Nubank Ellen" e "Nubank Fernando") → digitar só "Nubank" é ambíguo; usar os botões resolve sem ambiguidade
-- [ ] `/desfazer` sem nenhum lançamento recente → avisa que não achou nada, não quebra
 - [ ] Mandar só um número depois de pedir ajuste de valor → não sequestra um lançamento novo digitado em seguida
 - [ ] Lembrete diário chega (ou simular via cron manualmente)
-- [ ] `/ajuda` lista as capacidades novas; menu de comandos do Telegram mostra `/ajuda`, `/desfazer`, `/id`
+- [ ] Autorização de um banco vencida → chega um aviso, e só repete depois de uma semana
+- [ ] Menu do Telegram mostra `/resumo`, `/categorizar`, `/ajuda` e `/id`
 
 ## Dividir (despesa em grupo) — ver DIVIDIR.md
 

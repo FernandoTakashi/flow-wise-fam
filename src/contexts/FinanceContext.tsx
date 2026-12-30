@@ -201,6 +201,8 @@ interface FinanceApi {
   removeOtherPerson(id: UUID): Promise<void>;
   /** o saldo com cada pessoa de fora */
   othersBalances(): OtherBalance[];
+  /** põe no saldo lançamentos de antes do dia combinado com a pessoa */
+  countEarlier(personId: UUID, keys: string[]): Promise<void>;
   invoiceShare(cardId: UUID, view: InvoiceView): InvoiceShare;
 
   /** quanto guardar por mês; null volta pra sugestão (20% da renda fixa) */
@@ -233,6 +235,8 @@ interface FinanceApi {
   dismissFixoQuestion(transactionId: UUID): Promise<void>;
   amountSuggestion(r: Recurrence): core.AmountSuggestion | null;
   fixoCandidates(occ: OccurrenceView): Transaction[];
+  /** gastos lançados pela pessoa que o banco ainda não registrou */
+  aheadEntries(): Recurrence[];
   fixoQuestions(): core.FixoQuestion[];
   openFixosFor(t: Transaction): { occ: OccurrenceView; month: number; year: number }[];
 
@@ -536,6 +540,10 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     await apiFetch('/crud', { method: 'PATCH', body: JSON.stringify({ resource: 'otherPerson', walletId: requireWallet(), id, ...patch }) });
     await reload();
   };
+  const countEarlier: FinanceApi['countEarlier'] = async (personId, keys) => {
+    const patch = core.countEarlier(data, personId, keys);
+    if (patch) await updateOtherPerson(personId, patch);
+  };
   const removeOtherPerson: FinanceApi['removeOtherPerson'] = async (id) => {
     await apiFetch('/crud', { method: 'DELETE', body: JSON.stringify({ resource: 'otherPerson', walletId: requireWallet(), id }) });
     await reload();
@@ -764,6 +772,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const available = useCallback((month: number, year: number) => core.available(data, month, year), [data]);
   const totalInvestedCents = useCallback(() => core.totalInvestedCents(data), [data]);
   const advice = useCallback(() => core.advice(data), [data]);
+  const aheadEntries = useCallback(() => core.aheadEntries(data), [data]);
   const othersBalances = useCallback(() => core.othersBalances(data), [data]);
   const invoiceShare = useCallback((cardId: UUID, view: InvoiceView) => core.invoiceShare(data, cardId, view), [data]);
   const looseSpending = useCallback((month: number, year: number) => core.looseSpending(data, month, year), [data]);
@@ -781,13 +790,13 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     cards: cardsMemo, spendingAccounts: spendingAccountsMemo, activeCategories: activeCategoriesMemo,
     categoryName, memberName, accountName,
     accountBalanceCents, cashBalanceCents, cardCommittedCents, cardAvailableCents, cardLimitCents, cardNow, cashAhead,
-    invoiceView, recurrenceOccurrences, amountSuggestion, fixoCandidates, fixoQuestions, openFixosFor,
+    invoiceView, recurrenceOccurrences, amountSuggestion, fixoCandidates, aheadEntries, fixoQuestions, openFixosFor,
     timeline, available,
     spendByMember, jointSpendCents, unassignedSpendCents, isPeriodLocked,
     totalInvestedCents, budgetSummary, advice, looseSpending,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
-    addOtherPerson, updateOtherPerson, removeOtherPerson, othersBalances, invoiceShare,
+    addOtherPerson, updateOtherPerson, removeOtherPerson, othersBalances, countEarlier, invoiceShare,
     addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget, setSaveGoal,
     categorize, updateTransaction, deleteTransaction,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,

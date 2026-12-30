@@ -24,6 +24,12 @@ export function theirPart(accounts: MarkedAccount[]): (t: Owned) => { personId: 
   };
 }
 
+/** O lançamento é inteiro de outra pessoa: não tem categoria nossa. */
+export const allTheirs = (accounts: MarkedAccount[]): ((t: Owned) => boolean) => {
+  const part = theirPart(accounts);
+  return (t) => { const theirs = part(t); return !!theirs && theirs.cents > 0 && theirs.cents === t.amountCents; };
+};
+
 /** Só a nossa parte de cada lançamento; o que é todo de outra pessoa sai da lista. */
 export function ownShare(transactions: Transaction[], accounts: MarkedAccount[]): Transaction[] {
   const part = theirPart(accounts);
@@ -45,8 +51,23 @@ export const installmentBase = (description: string): string => description.repl
 export const purchaseKey = (t: Parcel): string | null => (t.installmentNo != null && (t.installmentOf ?? 0) > 1
   ? `${installmentBase(t.description)}|${t.installmentOf}|${t.refYear * 12 + t.refMonth - 1 - t.installmentNo}` : null);
 
-/** Parcela que chega depois é da mesma pessoa que as outras da compra. */
+/** Parcela que chega depois é da mesma pessoa que as outras da compra, e tem o mesmo nome. */
 export function spreadMarks(transactions: Transaction[]): Transaction[] {
+  return spreadNames(spreadOwners(transactions));
+}
+
+function spreadNames(transactions: Transaction[]): Transaction[] {
+  const named = new Map<string, Transaction>();
+  const keyOf = (t: Transaction) => { const k = t.source === 'import' && purchaseKey(t); return k && `${t.accountId}|${k}`; };
+  for (const t of transactions) {
+    const key = t.note && keyOf(t);
+    if (key && (named.get(key)?.date ?? '') <= t.date) named.set(key, t);
+  }
+  if (named.size === 0) return transactions;
+  return transactions.map((t) => (t.note ? t : { ...t, note: named.get(keyOf(t) || '')?.note ?? null }));
+}
+
+function spreadOwners(transactions: Transaction[]): Transaction[] {
   const keyOf = (t: Transaction) => { const k = purchaseKey(t); return k && `${t.accountId}|${k}`; };
   const marked = new Map<string, Transaction>();
   const at = (t: Transaction) => t.refYear * 12 + t.refMonth;

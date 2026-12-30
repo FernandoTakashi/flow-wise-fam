@@ -91,7 +91,6 @@ const COMMANDS = [
   { command: 'resumo', description: 'Quanto ainda dá para gastar e dicas' },
   { command: 'categorizar', description: 'Dizer o que foram os gastos sem categoria' },
   { command: 'ajuda', description: 'O que eu sei fazer' },
-  { command: 'desfazer', description: 'Apagar o último lançamento' },
   { command: 'id', description: 'Ver o id deste chat' },
 ];
 

@@ -24,6 +24,10 @@ const BY_CODE: [prefix: string, names: string[]][] = [
   ['1703', ['Compras']],            // utensílios de casa
   ['18', ['Saúde']],
   ['19', ['Transporte']],
+  // mais separado só pra quem criou a categoria; senão continua em Transporte
+  ['1901', ['Uber', 'Uber e 99', 'Uber e táxi', 'Táxi', 'Transporte']],
+  ['19050001', ['Combustível', 'Combustíveis', 'Gasolina', 'Transporte']],
+  ['19050002', ['Estacionamento', 'Estacionamentos', 'Transporte']],
   ['21', ['Lazer']],
 ];
 const FALLBACK = { expense: 'Outros', income: 'Outras receitas' } as const;
@@ -43,6 +47,9 @@ export const isOwnMoneyMove = (categoryId: string | null | undefined): boolean =
 export const isInvestMove = (categoryId: string | null | undefined, description: string): boolean =>
   /^03(?!01|06)/.test(categoryId ?? '') && !/\b(RENTAB|REND|RENDIMENTOS?|JUROS|DIVIDENDOS?)\b/.test(normalizeDesc(description));
 
+const namesFor = (code: string): string[] =>
+  BY_CODE.filter(([p]) => code.startsWith(p)).sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? [];
+
 /** Categoria da carteira pra um lançamento da Pluggy (null = carteira sem categoria equivalente). */
 export function autoCategory(
   pluggyCategoryId: string | null | undefined, description: string, kind: string, categories: CategoryRef[],
@@ -55,9 +62,7 @@ export function autoCategory(
     const id = find('Assinaturas');
     if (id) return id;
   }
-  const code = pluggyCategoryId ?? '';
-  const names = BY_CODE.filter(([p]) => code.startsWith(p)).sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? [];
-  for (const n of names) {
+  for (const n of namesFor(pluggyCategoryId ?? '')) {
     const id = find(n);
     if (id) return id;
   }
@@ -98,7 +103,8 @@ export interface CategorizedRow {
 /**
  * Categoria que o lançamento deve receber agora, ou undefined pra não mexer.
  * Ordem: escolha do usuário / fixo (não mexe) → regra aprendida, do
- * lançamento corrigido em diante → categoria da Pluggy, só se estiver vazio.
+ * lançamento corrigido em diante → categoria da Pluggy, se estiver vazio ou na
+ * geral que a pessoa separou depois (Transporte → Estacionamento).
  */
 export function nextCategory(
   m: { kind: string; description: string; date: string; pluggyCategoryId: string | null },
@@ -110,6 +116,9 @@ export function nextCategory(
   const key = placeKey(m.description);
   const rule = key ? learned.get(`${m.kind}:${key}`) : undefined;
   if (rule && m.date >= rule.fromDate && categories.some((c) => c.id === rule.categoryId)) return rule.categoryId;
-  if (row?.category_id) return undefined;
-  return autoCategory(m.pluggyCategoryId, m.description, m.kind, categories);
+  const auto = autoCategory(m.pluggyCategoryId, m.description, m.kind, categories);
+  if (!row?.category_id) return auto;
+  const now = categories.find((c) => c.id === row.category_id);
+  const general = namesFor(m.pluggyCategoryId ?? '').slice(1).pop();
+  return auto && auto !== now?.id && now && general && normalizeDesc(now.name) === normalizeDesc(general) ? auto : undefined;
 }
