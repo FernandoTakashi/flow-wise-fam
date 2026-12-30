@@ -184,6 +184,22 @@ export interface PluggyInvestment {
 export const listInvestments = (creds: PluggyCreds, itemId: string): Promise<PluggyInvestment[]> =>
   listV2(creds, '/v2/investments', `itemId=${encodeURIComponent(itemId)}`);
 
+export interface PluggyLoan {
+  id: string;
+  contractAmount?: number | null;
+  contractDate?: string | null;
+  firstInstallmentDueDate?: string | null;
+  /** MONTHLY; cheque especial vem sem periodicidade */
+  installmentPeriodicity?: string | null;
+  nextInstallmentAmount?: number | null;
+  installments?: { totalNumberOfInstallments?: number | null; paidInstallments?: number | null } | null;
+}
+
+export async function listLoans(creds: PluggyCreds, itemId: string): Promise<PluggyLoan[]> {
+  const r = await get<{ results?: PluggyLoan[] }>(creds, `/loans?itemId=${encodeURIComponent(itemId)}`);
+  return r.results ?? [];
+}
+
 /** Reais (float da Pluggy) → centavos inteiros. */
 export const pluggyCents = (v: number | null | undefined): number | null =>
   v == null || Number.isNaN(v) ? null : Math.round(v * 100);

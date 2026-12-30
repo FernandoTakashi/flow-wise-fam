@@ -7,6 +7,7 @@
 // Campos de classificação (categoria escolhida, responsável, conjunto, grupo 50/30/20,
 // fixo, nota) são do usuário e nunca são sobrescritos.
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { loanDeposits } from './bankLoans.js';
 import { listBills, listTransactions, type PluggyCreds, type PluggyTransaction } from './pluggy.js';
 import { credsForConnection } from './pluggyCreds.js';
 import { syncBills } from './bankBills.js';
@@ -195,7 +196,7 @@ async function fetchRemote(t: ImportTarget): Promise<MappedTx[]> {
 /** O que só dá pra saber olhando todas as contas da carteira juntas. */
 interface WalletContext {
   remote: MappedTx[];
-  /** external_id dos dois lados de cada transferência entre contas da carteira */
+  /** external_id dos dois lados de cada transferência entre contas da carteira, e do dinheiro de empréstimo */
   ownTransfers: Set<string>;
   /** algum banco não respondeu: quem já é transferência fica assim, mesmo sem achar o par */
   keepTransfers: boolean;
@@ -298,7 +299,7 @@ export async function importAccount(db: SupabaseClient, t: ImportTarget, ctx?: W
 /** Importa todas as contas ligadas (com data de corte) de uma carteira. */
 export async function importWallet(db: SupabaseClient, walletId: string): Promise<ImportResult & { accounts: number }> {
   const links = await db.from('bank_accounts')
-    .select('id, external_account_id, import_from, account_id, last_import_at, bank_connections(created_by, credential_id), accounts(id, kind, closing_day, due_day)')
+    .select('id, external_account_id, import_from, account_id, connection_id, last_import_at, bank_connections(created_by, credential_id), accounts(id, kind, closing_day, due_day)')
     .eq('wallet_id', walletId).not('account_id', 'is', null).not('import_from', 'is', null);
   if (links.error) throw links.error;
 
@@ -348,7 +349,15 @@ export async function importWallet(db: SupabaseClient, walletId: string): Promis
     id: m.external_id, accountId: b.target.account.id, date: m.date, amountCents: m.amount_cents, description: m.description,
     incoming: m.kind === 'income' || m.transfer_credit, ownerName: nameOf.get(b.target.ownerId ?? '') ?? null,
   })));
-  const ownTransfers = new Set([...pairOwnTransfers(moves), ...pairPassThrough(moves)]);
+  const loans = await db.from('bank_loans').select('connection_id, contract_cents, contract_date').eq('wallet_id', walletId);
+  if (loans.error) total.errors.push(`empréstimos: ${loans.error.message}`);
+  const deposits = loanDeposits(
+    moves,
+    (loans.data ?? []).filter((l) => l.contract_cents && l.contract_date)
+      .map((l) => ({ contractCents: Number(l.contract_cents), contractDate: l.contract_date as string, connectionId: l.connection_id as string })),
+    new Map((links.data ?? []).map((l) => [l.account_id as string, l.connection_id as string])),
+  );
+  const ownTransfers = new Set([...pairOwnTransfers(moves), ...pairPassThrough(moves), ...deposits]);
 
   // cartões cuja fatura o banco publica: a situação vem dele, não do pagamento importado
   const billed = new Set<string>();

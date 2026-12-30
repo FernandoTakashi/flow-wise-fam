@@ -5,6 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getItem, listAccounts, pluggyCents } from './pluggy.js';
 import { credsForConnection } from './pluggyCreds.js';
 import { syncInvestments } from './bankInvestments.js';
+import { syncLoans } from './bankLoans.js';
 
 export interface BankConnectionRow {
   id: string;
@@ -61,4 +62,7 @@ export async function syncConnection(db: SupabaseClient, conn: BankConnectionRow
   }));
   const ups = await db.from('bank_accounts').upsert(rows, { onConflict: 'external_account_id' });
   if (ups.error) throw ups.error;
+
+  try { await syncLoans(db, conn, creds); }
+  catch (e) { console.warn(`[bank] empréstimos da conexão ${conn.id}:`, (e as Error).message); }
 }
