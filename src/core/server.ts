@@ -11,7 +11,7 @@ export { categoriesFor, looseCents, looseSpending } from './places';
 export { computeBudget } from './budget';
 export { computeInvoiceView } from './invoices';
 export { othersBalances } from './othersBalance';
-export { purchaseKey } from './others';
+export { allTheirs, purchaseKey } from './others';
 export { projection } from './projection';
 export { groupTx, searchTx } from './search';
 export { isCancelled } from './refunds';

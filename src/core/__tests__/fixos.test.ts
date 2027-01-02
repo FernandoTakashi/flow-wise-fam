@@ -48,6 +48,19 @@ describe('qual lançamento é a conta fixa', () => {
     expect(fixoCandidates(d, occ).map((t) => t.id)).toEqual(['y', 'x']);
   });
 
+  it('compra que é toda de outra pessoa não é conta fixa nossa, nem no valor exato', () => {
+    const sub = { ...rent, description: 'Assinatura', accountId: 'k' } as Recurrence;
+    const cards = { recurrences: [sub], accounts: [{ id: 'k', kind: 'card' }, { id: 'bia', kind: 'card', otherPersonId: 'b' }] as FinanceData['accounts'] };
+    const buy = (o: Partial<Transaction>) => base([tx('a', '2026-12-10', 80000, { description: 'LOJA', ...o })], cards);
+    expect(fixoQuestions(buy({ accountId: 'k' }))).toHaveLength(1);
+    expect(fixoQuestions(buy({ accountId: 'bia' }))).toHaveLength(0);
+    expect(fixoQuestions(buy({ accountId: 'k', otherPersonId: 'b' }))).toHaveLength(0);
+    const onHers = buy({ accountId: 'bia' });
+    expect(fixoCandidates(onHers, recurrenceOccurrences(onHers, 11, 2026)[0])).toHaveLength(0);
+    // no cartão dela, mas marcada como nossa
+    expect(fixoQuestions(buy({ accountId: 'bia', otherCents: 0 }))).toHaveLength(1);
+  });
+
   it('no lançamento, oferece as contas fixas em aberto por perto, inclusive a marcada como "não teve"', () => {
     const t = tx('a', '2026-12-11', 65000);
     expect(openFixosFor(base([paid(11, 80000), t]), t).map((x) => x.month)).toEqual([11, 0]);

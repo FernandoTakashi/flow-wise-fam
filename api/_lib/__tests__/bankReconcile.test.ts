@@ -50,6 +50,33 @@ describe('débito que o banco já agendou', () => {
   });
 });
 
+describe('compra de outra pessoa', () => {
+  it('não é ligada sozinha à conta fixa, nem com o mesmo nome e valor', async () => {
+    const tx = (id: string, o: Record<string, unknown>) => ({
+      id, wallet_id: 'w', source: 'import', recurrence_id: null, recurrence_unlinked_at: null, date: '2026-12-10', kind: 'expense',
+      description: 'STREAMING EXEMPLO', amount_cents: 4490, account_id: 'k', installment_no: null, installment_of: null, category_user_at: null,
+      accounts: { kind: 'card', other_person_id: null }, other_person_id: null, other_cents: null, status: 'cleared', ...o,
+    });
+    const linked = async (o: Record<string, unknown>) => {
+      const tables = {
+        recurrences: [{
+          id: 'r', wallet_id: 'w', active: true, kind: 'expense', description: 'Streaming Exemplo', account_id: 'k', category_id: null, day: 10, start_date: '2026-12-01',
+          end_date: null, amount_cents: 4490, shared: false, match_text: null, installments_total: null, installments_done: 0,
+        }],
+        bank_accounts: ['k', 'bia'].map((id) => ({ wallet_id: 'w', account_id: id, import_from: '2026-12-01' })),
+        transactions: [tx('t', o)],
+      };
+      return autoLinkRecurrences(fakeDb(tables), 'w', '2026-12-29');
+    };
+    const hers = { account_id: 'bia', accounts: { kind: 'card', other_person_id: 'b' } };
+    expect(await linked({})).toBe(1);
+    expect(await linked(hers)).toBe(0);
+    expect(await linked({ other_person_id: 'b' })).toBe(0);
+    expect(await linked({ ...hers, other_cents: 0 })).toBe(1);
+    expect(await linked({ other_person_id: 'b', other_cents: 1000 })).toBe(1);
+  });
+});
+
 describe('gasto lançado antes, quando o banco registra', () => {
   it('vira o do banco com a categoria dita, sem regra pros próximos e sem ligar de novo', async () => {
     const tx = (id: string, date: string) => ({

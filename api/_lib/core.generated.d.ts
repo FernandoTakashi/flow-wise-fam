@@ -55,6 +55,9 @@ export interface TxGroup { key: string; name: string; cents: number; count: numb
 export function searchTx(d: FinanceData, q: TxQuery): TxFound;
 export function groupTx(d: FinanceData, list: CoreTransaction[], by: TxGroupBy): TxGroup[];
 export function isCancelled(t: CoreTransaction): boolean;
+/** o lançamento é inteiro de outra pessoa, pela marca dele ou pela do cartão */
+export function allTheirs(accounts: { id: string; otherPersonId?: string | null }[]):
+  (t: { accountId: string; kind: string; amountCents: number; otherPersonId?: string | null; otherCents?: number | null }) => boolean;
 /** o nome que a pessoa deu, senão o do banco legível */
 interface SeparableEntry {
   id: string; description: string; source: 'import' | 'manual'; categoryId?: string; categoryChosen?: boolean; recurrenceId?: string;

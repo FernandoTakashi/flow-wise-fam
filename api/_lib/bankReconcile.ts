@@ -3,6 +3,7 @@
 //     pelo nome ou pela regra aprendida (recurrences.match_text);
 //  2) faturas: o pagamento importado no cartão marca a fatura como paga.
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { allTheirs } from './core.generated.js';
 import { addDaysISO, recurrenceDueISO } from './shared.js';
 import { selectAll } from './selectAll.js';
 import { normalizeDesc } from './text.js';
@@ -33,8 +34,15 @@ interface RecRow {
 }
 interface TxRow {
   id: string; account_id: string; kind: string; date: string; description: string; amount_cents: number;
-  installment_no: number | null; installment_of: number | null; category_user_at: string | null; accounts?: { kind: string } | null;
+  installment_no: number | null; installment_of: number | null; category_user_at: string | null;
+  other_person_id?: string | null; other_cents?: number | null; accounts?: { kind: string; other_person_id?: string | null } | null;
 }
+
+/** Compra que é toda de outra pessoa não paga conta fixa nossa. */
+const isTheirs = (t: TxRow): boolean => allTheirs([{ id: t.account_id, otherPersonId: t.accounts?.other_person_id }])({
+  accountId: t.account_id, kind: t.kind, amountCents: Number(t.amount_cents),
+  otherPersonId: t.other_person_id, otherCents: t.other_cents == null ? null : Number(t.other_cents),
+});
 
 const SCHEDULED_DAYS = 35;
 
@@ -83,14 +91,14 @@ export async function autoLinkRecurrences(db: SupabaseClient, walletId: string, 
   const untilISO = addDaysISO(todayISO, SCHEDULED_DAYS);
   const [found, linked] = await Promise.all([
     selectAll<TxRow>((from, to) => db.from('transactions')
-      .select('id, account_id, kind, date, description, amount_cents, installment_no, installment_of, category_user_at, accounts(kind)')
+      .select('id, account_id, kind, date, description, amount_cents, installment_no, installment_of, category_user_at, other_person_id, other_cents, accounts(kind, other_person_id)')
       .eq('wallet_id', walletId).eq('source', 'import').is('recurrence_id', null).is('recurrence_unlinked_at', null)
       .gte('date', earliest).lte('date', untilISO).order('id').range(from, to)),
     selectAll<{ recurrence_id: string; occ_month: number; occ_year: number }>((from, to) => db.from('transactions')
       .select('recurrence_id, occ_month, occ_year')
       .eq('wallet_id', walletId).not('recurrence_id', 'is', null).gte('date', addDaysISO(earliest, -40)).order('id').range(from, to)),
   ]);
-  const free = found.filter((t) => t.date <= todayISO || t.accounts?.kind !== 'card');
+  const free = found.filter((t) => (t.date <= todayISO || t.accounts?.kind !== 'card') && !isTheirs(t));
   const done = new Set(linked.map((l) => `${l.recurrence_id}:${l.occ_year}-${l.occ_month}`));
 
   const occurrences = rows.flatMap((r) => occurrencesBetween(r, earliest, untilISO)

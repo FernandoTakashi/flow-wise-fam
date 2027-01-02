@@ -184,6 +184,13 @@ function theirPart(accounts) {
     return user ? { personId: user, cents: t.amountCents } : null;
   };
 }
+var allTheirs = (accounts) => {
+  const part = theirPart(accounts);
+  return (t) => {
+    const theirs = part(t);
+    return !!theirs && theirs.cents > 0 && theirs.cents === t.amountCents;
+  };
+};
 function ownShare(transactions, accounts) {
   const part = theirPart(accounts);
   return transactions.flatMap((t) => {
@@ -1421,6 +1428,7 @@ export {
   accountLabel,
   advice,
   aheadEntries,
+  allTheirs,
   available,
   availableText,
   bankKey,

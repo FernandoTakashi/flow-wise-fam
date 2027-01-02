@@ -47,6 +47,7 @@ não corrige "de passagem" sem anotar o que era.
 - [ ] Lançamento › Nome → troca o nome em todas as telas; "No banco" continua mostrando o original; compra parcelada leva junto as outras parcelas
 - [ ] Lançamento › Uma parte é de outra pessoa → a parte sai dos gastos e entra na conta com a pessoa
 - [ ] Lançamento todo de outra pessoa → sem categoria na tela, no filtro e na soma das categorias
+- [ ] Compra de outra pessoa no mesmo valor de uma conta fixa → não aparece em "Isto é…?" e não é ligada sozinha
 - [ ] Pessoa com débito de antes do começo da conta → aparece em "Antes de…"; contar um deles muda o saldo só por ele
 - [ ] Extrato › Lançar antes → já diminui o que dá para gastar, aparece em "Ainda não chegou do banco" e some quando o banco registra o mesmo valor, sem duplicar
 - [ ] Ajustes › Categorias › Separar os gastos do carro → cria as que faltam e move o que o banco reconhece; o que foi escolhido à mão não muda, e os meses antigos também saem de Transporte

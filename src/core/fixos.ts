@@ -2,7 +2,7 @@
 import { addDaysISO, dayOfMonthISO, daysBetween, isoParts } from '@/lib/dates';
 import { merchantName } from '@/lib/merchant';
 import type { Recurrence, Transaction } from '@/types';
-import { ownOfEntry } from './others';
+import { allTheirs, ownOfEntry } from './others';
 import { isOnce, recurrenceOccurrences } from './recurrences';
 import type { FinanceData, OccurrenceView } from './types';
 
@@ -40,10 +40,12 @@ export function fixoCandidates(d: FinanceData, occ: OccurrenceView): Transaction
   // gasto lançado antes do banco: a pessoa disse a conta e o dia, compra velha não é ele
   const once = isOnce(rec);
   const near = (t: Transaction) => !once || (t.accountId === rec.accountId && daysBetween(rec.startDate, t.date) >= -ONCE_EARLY_DAYS);
+  // compra que é toda de outra pessoa não paga conta nossa, mesmo com o valor igual
+  const theirs = allTheirs(d.accounts);
   const score = (t: Transaction) => (known.has(payee(t)) ? 0 : 2) + (ownOfEntry(t) === rec.amountCents ? 0 : 1);
   const gap = (t: Transaction) => Math.abs(ownOfEntry(t) - rec.amountCents);
   return d.transactions
-    .filter((t) => t.source === 'import' && t.kind === rec.kind && !t.recurrenceId && cardIds.has(t.accountId) === occ.onCard && ownOfEntry(t) > 0 && near(t) && t.date <= addDaysISO(d.today, WINDOW_DAYS)
+    .filter((t) => t.source === 'import' && t.kind === rec.kind && !t.recurrenceId && cardIds.has(t.accountId) === occ.onCard && ownOfEntry(t) > 0 && !theirs(t) && near(t) && t.date <= addDaysISO(d.today, WINDOW_DAYS)
       && Math.abs(daysBetween(t.date, dueDateISO)) <= WINDOW_DAYS && (known.has(payee(t)) || gap(t) <= rec.amountCents / 2))
     .sort((a, b) => score(a) - score(b) || gap(a) - gap(b));
 }
