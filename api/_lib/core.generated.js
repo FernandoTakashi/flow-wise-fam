@@ -845,10 +845,10 @@ var MAX_DAYS = 180;
 var NAMELESS = /^(cancelamento|estorno|devolu\S+)( parcial)?( d[ea] compra)?$/i;
 function linkRefunds(transactions, accounts) {
   const cardIds = new Set(accounts.filter((a) => a.kind === "card").map((a) => a.id));
-  const onCard = transactions.filter((t) => cardIds.has(t.accountId) && t.source === "import" && t.amountCents > 0);
-  const refunds = onCard.filter((t) => t.kind === "income").sort((a, b) => a.date.localeCompare(b.date));
+  const onCard2 = transactions.filter((t) => cardIds.has(t.accountId) && t.source === "import" && t.amountCents > 0);
+  const refunds = onCard2.filter((t) => t.kind === "income").sort((a, b) => a.date.localeCompare(b.date));
   if (refunds.length === 0) return transactions;
-  const purchases = onCard.filter((t) => t.kind === "expense").map((t) => ({ t, key: placeKey(t.description) }));
+  const purchases = onCard2.filter((t) => t.kind === "expense").map((t) => ({ t, key: placeKey(t.description) }));
   const purchaseOf = /* @__PURE__ */ new Map();
   const returned = /* @__PURE__ */ new Map();
   for (const r of refunds) {
@@ -1039,9 +1039,10 @@ function advice(d, budget) {
 }
 
 // src/core/charge.ts
+var onCard = (e) => e.view || e.outISO !== e.dateISO ? 1 : 0;
 function openDebts(b) {
   if (b.cents >= 0) return [];
-  const oldestFirst = [...b.entries].reverse();
+  const oldestFirst = [...b.entries].reverse().sort((x, y) => x.outISO.localeCompare(y.outISO) || onCard(x) - onCard(y));
   const debts = oldestFirst.filter((e) => e.cents < 0).map((entry) => ({ entry, leftCents: -entry.cents }));
   let paid = 0;
   for (const e of oldestFirst.filter((x) => x.cents > 0)) {

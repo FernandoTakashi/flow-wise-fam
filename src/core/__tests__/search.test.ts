@@ -73,6 +73,22 @@ describe('cobrança', () => {
     expect(text).toContain('Já descontei');
     expect(text).not.toContain('Saldo anterior');
   });
+  it('Pix feito com o dinheiro dela que já estava aqui não é cobrado: falta a compra no cartão, que sai depois', () => {
+    const d = base([
+      theirs({ id: 'cartao', accountId: 'k', cardInvoiceId: 'f', amountCents: 9000, date: '2026-06-01', description: 'Loja Um' }),
+      theirs({ id: 'pix', amountCents: 17000, date: '2026-06-16', description: 'Pix enviado Ana' }),
+    ], {
+      accounts: [{ id: 'cc', walletId: 'w', name: 'Conta', kind: 'checking', openingBalanceCents: 0, archived: false }, { id: 'k', walletId: 'w', name: 'Cartão', kind: 'card', openingBalanceCents: 0, archived: false }],
+      invoices: [{ id: 'f', walletId: 'w', accountId: 'k', refMonth: 6, refYear: 2026, closingDate: '2026-07-01', dueDate: '2026-07-08', status: 'open' }],
+      otherPeople: [{ id: 'bia', walletId: 'w', name: 'Bia', since: '2026-05-01', openingCents: 20000, archived: false }],
+    });
+    const of = (x: FinanceData) => openDebts(othersBalances(x)[0]).map((y) => [y.entry.tx?.id, y.leftCents]);
+    expect(of(d)).toEqual([['cartao', 6000]]);
+    expect(chargeMessage(othersBalances(d)[0], '2026-06-20')).not.toContain('Pix enviado');
+    // fatura paga adiantada hoje e Pix de hoje: o dinheiro dela foi para o Pix
+    const sameDay = { ...d, today: '2026-06-16', invoices: d.invoices.map((i) => ({ ...i, status: 'paid' as const })) };
+    expect(of(sameDay)).toEqual([['cartao', 6000]]);
+  });
   it('compra devolvida abate ela mesma', () => {
     const b = balance([theirs({ amountCents: 10000, date: '2026-05-10', description: 'Loja Um' }), theirs({ id: 'c', amountCents: 4000, date: '2026-05-20', description: 'Loja Dois' })]);
     const back = tx({ refundOf: 'c', kind: 'income', amountCents: 4000 });

@@ -1,5 +1,6 @@
-// O que ainda falta uma pessoa de fora pagar, item por item. O que ela já mandou quita primeiro
-// o mais antigo, então a lista sempre soma exatamente o que ela deve.
+// O que ainda falta uma pessoa de fora pagar, item por item. O dinheiro dela cobre as coisas na
+// ordem em que saíram da nossa conta: um Pix feito com o que já estava guardado não é dívida, e a
+// compra no cartão só pesa quando a fatura é paga. A lista sempre soma exatamente o que ela deve.
 import type { OtherBalance, OtherEntry } from './othersBalance';
 
 export interface OpenDebt {
@@ -8,11 +9,14 @@ export interface OpenDebt {
   leftCents: number;
 }
 
-/** Do mais antigo pro mais novo. Vazio quando a pessoa não deve nada. */
+/** compra no cartão sai da conta com a fatura, não no dia dela */
+const onCard = (e: OtherEntry): number => (e.view || e.outISO !== e.dateISO ? 1 : 0);
+
+/** Do que saiu primeiro pro que ainda vai sair. Vazio quando a pessoa não deve nada. */
 export function openDebts(b: Pick<OtherBalance, 'cents' | 'entries'>): OpenDebt[] {
   if (b.cents >= 0) return [];
   // `entries` vem do mais novo pro mais antigo, com o saldo do começo por último
-  const oldestFirst = [...b.entries].reverse();
+  const oldestFirst = [...b.entries].reverse().sort((x, y) => x.outISO.localeCompare(y.outISO) || onCard(x) - onCard(y));
   const debts = oldestFirst.filter((e) => e.cents < 0).map((entry) => ({ entry, leftCents: -entry.cents }));
   let paid = 0;
   for (const e of oldestFirst.filter((x) => x.cents > 0)) {

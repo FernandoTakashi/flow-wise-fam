@@ -19,6 +19,6 @@ export function chargeMessage(b: OtherBalance, today: string): string {
     `Oi, ${b.person.name}! Segue o que está em aberto até hoje, ${formatDayMonth(today)}:`, '',
     ...lines, '',
     `Total: ${money(-b.cents)}`,
-    ...(b.entries.some((e) => e.cents > 0) ? ['Já descontei o que você me mandou.'] : []),
+    ...(b.entries.some((e) => e.cents > 0) ? ['Já descontei o dinheiro seu que estava comigo.'] : []),
   ].join('\n');
 }

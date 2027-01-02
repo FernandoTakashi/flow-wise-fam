@@ -164,7 +164,7 @@ function Charge({ b, onDone }: { b: OtherBalance; onDone: () => void }) {
   const share = () => navigator.share({ text }).catch((e: Error) => { if (e.name !== 'AbortError') void copy(); });
   return (
     <div className="pt-2">
-      <Field label="Mensagem" hint="O que essa pessoa já mandou quita primeiro o mais antigo. Mude o que quiser antes de enviar.">
+      <Field label="Mensagem" hint="O dinheiro dela que estava com você já foi descontado. Mude o que quiser antes de enviar.">
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(16, text.split('\n').length + 2)}
           className="block w-full resize-none rounded-[14px] border-0 bg-muted px-4 py-3 text-[16px] leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink" />
       </Field>
