@@ -201,6 +201,8 @@ interface FinanceApi {
   removeOtherPerson(id: UUID): Promise<void>;
   /** o saldo com cada pessoa de fora */
   othersBalances(): OtherBalance[];
+  /** o que as pessoas de fora devem até a próxima entrada */
+  owedUntil(): core.Owed;
   /** põe no saldo lançamentos de antes do dia combinado com a pessoa */
   countEarlier(personId: UUID, keys: string[]): Promise<void>;
   invoiceShare(cardId: UUID, view: InvoiceView): InvoiceShare;
@@ -774,6 +776,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
   const advice = useCallback(() => core.advice(data), [data]);
   const aheadEntries = useCallback(() => core.aheadEntries(data), [data]);
   const othersBalances = useCallback(() => core.othersBalances(data), [data]);
+  const owedUntil = useCallback(() => core.owedUntil(data, core.cashAhead(data)), [data]);
   const invoiceShare = useCallback((cardId: UUID, view: InvoiceView) => core.invoiceShare(data, cardId, view), [data]);
   const looseSpending = useCallback((month: number, year: number) => core.looseSpending(data, month, year), [data]);
   const budgetSummary = useCallback(
@@ -796,7 +799,7 @@ export const FinanceProvider = ({ children }: { children: ReactNode }) => {
     totalInvestedCents, budgetSummary, advice, looseSpending,
     updateProfile, updateOnboarding, createWallet, renameWallet, deleteWallet, addMemberByEmail, removeMember,
     addAccount, updateAccount, deleteAccount,
-    addOtherPerson, updateOtherPerson, removeOtherPerson, othersBalances, countEarlier, invoiceShare,
+    addOtherPerson, updateOtherPerson, removeOtherPerson, othersBalances, owedUntil, countEarlier, invoiceShare,
     addCategory, updateCategory, deleteCategory, setCategoryBudget, clearCategoryBudget, setSaveGoal,
     categorize, updateTransaction, deleteTransaction,
     payCardInvoice, unpayCardInvoice, setInvoiceStatus,

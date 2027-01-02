@@ -57,7 +57,7 @@ export function OthersSection() {
   return <section><H2>Dinheiro dos outros</H2><PeopleRows /></section>;
 }
 
-function PersonSheet({ balance, onClose }: { balance: OtherBalance | null; onClose: () => void }) {
+export function PersonSheet({ balance, onClose }: { balance: OtherBalance | null; onClose: () => void }) {
   const shown = useLast(balance);
   return (
     <Sheet open={!!balance} onClose={onClose} title={shown?.person.name ?? ''}>
@@ -67,11 +67,13 @@ function PersonSheet({ balance, onClose }: { balance: OtherBalance | null; onClo
 }
 
 function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
-  const { accounts, removeOtherPerson } = useFinance();
+  const { accounts, removeOtherPerson, owedUntil } = useFinance();
+  const owed = useMemo(() => owedUntil(), [owedUntil]);
   const [all, setAll] = useState(false);
   const [editing, setEditing] = useState(false);
   const [charging, setCharging] = useState(false);
   const { person, cents, entries } = b;
+  const split = owed.people.find((p) => p.person.id === person.id);
 
   const lineOf = (e: OtherEntry): { name: string; sub: string } => {
     if (e.kind === 'opening') return { name: 'Saldo no começo', sub: `${e.cents > 0 ? 'já guardado' : 'já devia'} em ${formatDayMonthShort(e.dateISO)}` };
@@ -96,6 +98,19 @@ function Detail({ b, onClose }: { b: OtherBalance; onClose: () => void }) {
           : cents < 0 ? 'É o que essa pessoa te deve. Só conta como seu quando o dinheiro chegar.'
             : 'Ninguém deve nada.'} Contando desde {formatDayMonthShort(person.since)}.
       </p>
+      {split && split.cents > 0 && split.laterCents > 0 && (
+        <dl className="mt-4 rounded-[14px] bg-muted px-4 text-[15px]">
+          {[
+            { key: 'soon', name: `Até ${formatDayMonthShort(owed.untilISO)}`, sub: 'O que já saiu da sua conta ou sai até lá', value: split.cents },
+            { key: 'later', name: 'Depois', sub: 'Compras em faturas que vencem mais pra frente', value: split.laterCents },
+          ].map((x) => (
+            <div key={x.key} className="flex justify-between gap-4 border-b border-border py-3 last:border-b-0">
+              <dt className="min-w-0"><span className="block font-semibold">{x.name}</span><span className="block text-[14px] text-muted-foreground">{x.sub}</span></dt>
+              <dd className="shrink-0 font-semibold">{formatBRL(x.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {cents < 0 && <Button className="mt-4 w-full" onClick={() => setCharging(true)}>Montar cobrança</Button>}
       <ul className="mt-3">
         {(all ? entries : entries.slice(0, PREVIEW)).map((e) => {

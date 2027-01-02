@@ -44,6 +44,8 @@ export interface OtherEntry {
   /** id do cartão, do lançamento ou da pessoa (saldo do começo) */
   id: string;
   dateISO: string;
+  /** quando o dinheiro sai (ou saiu) da nossa conta: compra no cartão, só no pagamento da fatura */
+  outISO: string;
   /** a favor da pessoa entra positivo; o que saiu por ela, negativo */
   cents: number;
   /** só na fatura */
@@ -78,6 +80,8 @@ export function othersBalances(d: FinanceData): OtherBalance[] {
     return v;
   };
 
+  const outOf = (v: InvoiceView) => (v.status === 'paid' && v.dueISO > d.today ? d.today : v.dueISO);
+
   return people.map((person) => {
     const theirCards = d.accounts.filter((a) => a.kind === 'card' && a.otherPersonId === person.id);
     const entries: OtherEntry[] = [];
@@ -86,7 +90,7 @@ export function othersBalances(d: FinanceData): OtherBalance[] {
         const view = viewOf(card.id, inv.refMonth, inv.refYear);
         if (view.dueISO < person.since || view.phase === 'upcoming') continue;
         const cents = invoiceShare(d, card.id, view).byPerson.get(person.id) ?? 0;
-        if (cents !== 0) entries.push({ key: `fatura:${inv.id}`, kind: 'invoice', id: card.id, dateISO: view.dueISO, cents: -cents, view });
+        if (cents !== 0) entries.push({ key: `fatura:${inv.id}`, kind: 'invoice', id: card.id, dateISO: view.dueISO, outISO: outOf(view), cents: -cents, view });
       }
     }
     // compra dela num cartão que não é o dela: o que vale é a fatura em que cai, não o dia da compra
@@ -100,7 +104,7 @@ export function othersBalances(d: FinanceData): OtherBalance[] {
           const theirs = t && part(t);
           if (!t || theirs?.personId !== person.id || theirs.cents === 0) continue;
           entries.push({
-            key: listed ? t.id : `${inv.id}:${r.key}`, kind: 'tx', id: t.id, dateISO: r.dateISO, cents: r.amountCents < 0 ? theirs.cents : -theirs.cents,
+            key: listed ? t.id : `${inv.id}:${r.key}`, kind: 'tx', id: t.id, dateISO: r.dateISO, outISO: outOf(view), cents: r.amountCents < 0 ? theirs.cents : -theirs.cents,
             tx: listed ?? { ...t, date: r.dateISO, installmentNo: r.installmentNo },
           });
         }
@@ -112,11 +116,11 @@ export function othersBalances(d: FinanceData): OtherBalance[] {
       const account = accountOf.get(t.accountId);
       // na conta vale quando o dinheiro se moveu
       if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.kind === 'card' || t.status !== 'cleared' || t.date > d.today) continue;
-      (t.date < person.since ? before : entries).push({ key: t.id, kind: 'tx', id: t.id, dateISO: t.date, cents: t.kind === 'income' ? theirs.cents : -theirs.cents, tx: t });
+      (t.date < person.since ? before : entries).push({ key: t.id, kind: 'tx', id: t.id, dateISO: t.date, outISO: t.date, cents: t.kind === 'income' ? theirs.cents : -theirs.cents, tx: t });
     }
     for (const list of [entries, before]) list.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
     // veio antes de tudo
-    if (person.openingCents) entries.push({ key: 'comeco', kind: 'opening', id: person.id, dateISO: person.since, cents: person.openingCents });
+    if (person.openingCents) entries.push({ key: 'comeco', kind: 'opening', id: person.id, dateISO: person.since, outISO: person.since, cents: person.openingCents });
     return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries, before };
   });
 }

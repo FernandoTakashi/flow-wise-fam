@@ -48,6 +48,7 @@ não corrige "de passagem" sem anotar o que era.
 - [ ] Lançamento › Uma parte é de outra pessoa → a parte sai dos gastos e entra na conta com a pessoa
 - [ ] Lançamento todo de outra pessoa → sem categoria na tela, no filtro e na soma das categorias
 - [ ] Compra de outra pessoa no mesmo valor de uma conta fixa → não aparece em "Isto é…?" e não é ligada sozinha
+- [ ] Alguém de fora deve → na tela Agora, a linha abaixo do número diz quanto sobra ou falta se essa pessoa pagar; fatura que vence depois da próxima entrada fica em "Depois"; o número grande não muda
 - [ ] Pessoa com débito de antes do começo da conta → aparece em "Antes de…"; contar um deles muda o saldo só por ele
 - [ ] Extrato › Lançar antes → já diminui o que dá para gastar, aparece em "Ainda não chegou do banco" e some quando o banco registra o mesmo valor, sem duplicar
 - [ ] Ajustes › Categorias › Separar os gastos do carro → cria as que faltam e move o que o banco reconhece; o que foi escolhido à mão não muda, e os meses antigos também saem de Transporte

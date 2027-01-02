@@ -36,6 +36,8 @@ export { separateByPlace } from './separate';
 export { incomeTx, spendFilter, spendTx } from './spending';
 export { allTheirs, otherWho, ownShare, personOfWho, purchaseKey, spreadMarks, theirPart } from './others';
 export { countEarlier, heldCents, invoiceShare, othersBalances } from './othersBalance';
+export { owedUntil } from './owed';
+export type { Owed, OwedPerson } from './owed';
 export type { InvoiceShare, OtherBalance, OtherEntry } from './othersBalance';
 export { isCancelled, linkRefunds, netOfRefunds } from './refunds';
 export {

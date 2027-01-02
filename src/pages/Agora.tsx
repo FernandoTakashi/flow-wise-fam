@@ -9,7 +9,8 @@ import { CardWallet } from '@/components/bank/CardWallet';
 import { BigMoney } from '@/components/BigMoney';
 import { FixoIcon } from '@/components/FixoIcon';
 import { FixoQuestions } from '@/components/FixoQuestions';
-import { OthersSection } from '@/components/others/People';
+import { OwedLine } from '@/components/others/OwedLine';
+import { OthersSection, PersonSheet } from '@/components/others/People';
 import { MonthPlan } from '@/components/plan/MonthPlan';
 import { FixoSheet, type FixoRef } from '@/components/FixoSheet';
 import { fixoWhen } from '@/components/fixoText';
@@ -24,13 +25,15 @@ import { cn } from '@/lib/utils';
 const PREVIEW = 5;
 
 export default function Agora() {
-  const { loading, today, accounts, cards, recurrences, cashAhead, recurrenceOccurrences, invoiceView } = useFinance();
+  const { loading, today, accounts, cards, recurrences, cashAhead, recurrenceOccurrences, invoiceView, owedUntil, othersBalances } = useFinance();
   const navigate = useNavigate();
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [fixo, setFixo] = useState<FixoRef | null>(null);
   const [more, setMore] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
+  const [personId, setPersonId] = useState<string | null>(null);
   const ahead = useMemo(() => cashAhead(), [cashAhead]);
+  const owed = useMemo(() => owedUntil(), [owedUntil]);
   const points = useMemo(() => balancePoints(ahead, today), [ahead, today]);
 
   if (loading) return <PageLoading />;
@@ -85,6 +88,7 @@ export default function Agora() {
           {day ? dayText(day.events) : short ? 'O saldo de hoje não cobre tudo que sai antes da próxima entrada.' : 'É o que sobra depois de pagar tudo até lá.'}
           {!day && heldCents > 0 && ` Já sem os ${formatBRL(heldCents)} que você guarda para outra pessoa.`}
         </p>
+        <OwedLine owed={owed} freeCents={freeCents} dated={!!next} hidden={!!day} onOpen={() => setPersonId(owed.people[0].person.id)} />
         <BalancePath points={points} picked={picked} onPick={setPicked} />
 
         <FixoQuestions className="mt-8" />
@@ -115,6 +119,7 @@ export default function Agora() {
         {cards.length > 0 && <><H2>Cartões</H2><div className="pt-1.5"><CardWallet openId={openCard} onOpen={setOpenCard} /></div></>}
       </div>
       <FixoSheet fixo={fixo} onClose={() => setFixo(null)} />
+      <PersonSheet balance={othersBalances().find((b) => b.person.id === personId) ?? null} onClose={() => setPersonId(null)} />
     </div>
   );
 }

@@ -76,7 +76,7 @@ describe('cobrança', () => {
   it('compra devolvida abate ela mesma', () => {
     const b = balance([theirs({ amountCents: 10000, date: '2026-05-10', description: 'Loja Um' }), theirs({ id: 'c', amountCents: 4000, date: '2026-05-20', description: 'Loja Dois' })]);
     const back = tx({ refundOf: 'c', kind: 'income', amountCents: 4000 });
-    const debts = openDebts({ cents: b.cents + 4000, entries: [{ key: 'r', kind: 'tx', id: 'r', dateISO: '2026-06-01', cents: 4000, tx: back }, ...b.entries] });
+    const debts = openDebts({ cents: b.cents + 4000, entries: [{ key: 'r', kind: 'tx', id: 'r', dateISO: '2026-06-01', outISO: '2026-06-01', cents: 4000, tx: back }, ...b.entries] });
     expect(debts.map((x) => [x.entry.tx?.description, x.leftCents])).toEqual([['Loja Um', 10000]]);
   });
   it('quem não deve nada não é cobrado', () => {

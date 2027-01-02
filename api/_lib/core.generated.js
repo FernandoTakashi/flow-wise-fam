@@ -593,6 +593,7 @@ function othersBalances(d) {
     views.set(key, v);
     return v;
   };
+  const outOf = (v) => v.status === "paid" && v.dueISO > d.today ? d.today : v.dueISO;
   return people.map((person) => {
     const theirCards = d.accounts.filter((a) => a.kind === "card" && a.otherPersonId === person.id);
     const entries = [];
@@ -601,7 +602,7 @@ function othersBalances(d) {
         const view = viewOf(card.id, inv.refMonth, inv.refYear);
         if (view.dueISO < person.since || view.phase === "upcoming") continue;
         const cents2 = invoiceShare(d, card.id, view).byPerson.get(person.id) ?? 0;
-        if (cents2 !== 0) entries.push({ key: `fatura:${inv.id}`, kind: "invoice", id: card.id, dateISO: view.dueISO, cents: -cents2, view });
+        if (cents2 !== 0) entries.push({ key: `fatura:${inv.id}`, kind: "invoice", id: card.id, dateISO: view.dueISO, outISO: outOf(view), cents: -cents2, view });
       }
     }
     for (const card of d.accounts.filter((a) => a.kind === "card" && a.otherPersonId !== person.id && markedCards.has(a.id))) {
@@ -618,6 +619,7 @@ function othersBalances(d) {
             kind: "tx",
             id: t.id,
             dateISO: r.dateISO,
+            outISO: outOf(view),
             cents: r.amountCents < 0 ? theirs.cents : -theirs.cents,
             tx: listed ?? { ...t, date: r.dateISO, installmentNo: r.installmentNo }
           });
@@ -629,10 +631,10 @@ function othersBalances(d) {
       const theirs = part(t);
       const account = accountOf.get(t.accountId);
       if (theirs?.personId !== person.id || theirs.cents === 0 || !account || account.kind === "card" || t.status !== "cleared" || t.date > d.today) continue;
-      (t.date < person.since ? before : entries).push({ key: t.id, kind: "tx", id: t.id, dateISO: t.date, cents: t.kind === "income" ? theirs.cents : -theirs.cents, tx: t });
+      (t.date < person.since ? before : entries).push({ key: t.id, kind: "tx", id: t.id, dateISO: t.date, outISO: t.date, cents: t.kind === "income" ? theirs.cents : -theirs.cents, tx: t });
     }
     for (const list2 of [entries, before]) list2.sort((a, b) => b.dateISO.localeCompare(a.dateISO));
-    if (person.openingCents) entries.push({ key: "comeco", kind: "opening", id: person.id, dateISO: person.since, cents: person.openingCents });
+    if (person.openingCents) entries.push({ key: "comeco", kind: "opening", id: person.id, dateISO: person.since, outISO: person.since, cents: person.openingCents });
     return { person, cents: entries.reduce((s, e) => s + e.cents, 0), cardIds: theirCards.map((c) => c.id), entries, before };
   });
 }
